@@ -29,6 +29,7 @@ android/capacitor-cordova-android-plugins/build/
 android/app/src/main/assets/public/
 android/local.properties
 *.apk
+!releases/*.apk
 *.aab
 
 # Editor directories and files
