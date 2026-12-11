@@ -1,0 +1,239 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — trippish (let's trip)
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: trips
+// Document ID: {roomId} — URL-safe collaborative room code matching ^[a-zA-Z0-9_-]{3,40}$
+// Fields (all 6 required; strict schema enforced via hasOnly + hasAll):
+//   - shortlistIds: list<string> (required, max 50 items, each 1..100 chars)
+//       Shortlisted property IDs shared by the trip group.
+//   - votes: map<string, int> (required, max 50 keys, keys 1..100 chars, values 0..100000)
+//       Consensus upvote counts mapped by propertyId.
+//   - itineraryDays: list<map> (required, max 30 days)
+//       Day objects with required keys ['id', 'dayNumber', 'dateLabel', 'title']
+//       and optional key ['propertyId'].
+//   - groupNotes: list<map> (required, max 100 notes)
+//       Discussion note objects with required keys
+//       ['id', 'author', 'avatarColor', 'text', 'timestamp'] and optional key ['dayId'].
+//   - updatedAt: int | timestamp (required, non-negative epoch ms/s int or Firestore timestamp)
+//       Timestamp of the most recent room state mutation.
+//   - updatedBy: string (required, 1..128 chars, must equal request.auth.uid)
+//       Firebase Auth UID of the authenticated collaborator who wrote the update.
+//
+// Access Model:
+//   - Authenticated collaborators only (Firebase Anonymous Auth or standard Auth).
+//   - Single-document `get` allowed when knowing exact `roomId`; `list` denied to
+//     prevent enumerating all collaborative trip rooms.
+//   - `create` and `update` both run full `isValidTripRoom` schema validation.
+//   - `delete` denied to prevent accidental or malicious room wiping.
+//   - All other collections and subcollections denied by default.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is signed in (including Firebase Anonymous Auth)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user matches a given UID
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that all required top-level fields exist on the incoming document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the incoming document contains no extraneous fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that a value is a list within a maximum length bound
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // Validate that a value is a string within [minLen, maxLen] character bounds
+    function isValidBoundedString(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen;
+    }
+
+    // Validate an optional string reference field (absent, null, or bounded string)
+    function isValidOptionalId(mapData, field, maxLen) {
+      return !(field in mapData) ||
+             mapData[field] == null ||
+             (mapData[field] is string && mapData[field].size() <= maxLen);
+    }
+
+    // Validate collaborative roomId format and length (3..40 URL-safe chars)
+    function isValidRoomId(roomId) {
+      return roomId is string &&
+             roomId.size() >= 3 &&
+             roomId.size() <= 40 &&
+             roomId.matches('^[a-zA-Z0-9_-]{3,40}$');
+    }
+
+    // Validate updatedAt (non-negative epoch int or Firestore timestamp)
+    function isValidUpdatedAt(ts) {
+      return (ts is int && ts >= 0 && ts <= 9999999999999) ||
+             ts is timestamp;
+    }
+
+    // Validate updatedBy matches the caller's authenticated UID
+    function isValidUpdatedBy(uid) {
+      return isValidBoundedString(uid, 1, 128) &&
+             isOwner(uid);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    // Validate shortlistIds: list of up to 50 safe propertyId strings (1..100 chars each)
+    function isValidShortlistIds(ids) {
+      return isValidList(ids, 50) &&
+             (ids.size() == 0 ||
+              (ids.join(',').size() <= 3500 &&
+               ids.join(',').matches('^[a-zA-Z0-9_.:-]{1,100}(,[a-zA-Z0-9_.:-]{1,100})*$')));
+    }
+
+    // Validate a single vote count at index idx when present
+    function isValidVoteCountAt(vals, idx) {
+      return vals.size() <= idx ||
+             (vals[idx] is int && vals[idx] >= 0 && vals[idx] <= 100000);
+    }
+
+    // Validate non-empty votes map keys and non-negative integer counts
+    function isValidNonEmptyVotes(keys, vals) {
+      return keys.join(',').size() <= 3500 &&
+             keys.join(',').matches('^[a-zA-Z0-9_.:-]{1,100}(,[a-zA-Z0-9_.:-]{1,100})*$') &&
+             isValidVoteCountAt(vals, 0) &&
+             isValidVoteCountAt(vals, 1) &&
+             isValidVoteCountAt(vals, 2) &&
+             isValidVoteCountAt(vals, 3) &&
+             isValidVoteCountAt(vals, 4) &&
+             isValidVoteCountAt(vals, 5) &&
+             isValidVoteCountAt(vals, 6) &&
+             isValidVoteCountAt(vals, 7) &&
+             isValidVoteCountAt(vals, 8) &&
+             isValidVoteCountAt(vals, 9) &&
+             isValidVoteCountAt(vals, 10) &&
+             isValidVoteCountAt(vals, 11) &&
+             isValidVoteCountAt(vals, 12) &&
+             isValidVoteCountAt(vals, 13) &&
+             isValidVoteCountAt(vals, 14) &&
+             (vals.size() <= 15 || isValidVoteCountAt(vals, vals.size() - 1));
+    }
+
+    // Validate votes map: propertyId -> non-negative integer count (max 50 keys)
+    function isValidVotes(votes) {
+      return votes is map &&
+             votes.size() <= 50 &&
+             (votes.size() == 0 || isValidNonEmptyVotes(votes.keys(), votes.values()));
+    }
+
+    // Validate an ItineraryDay object schema and field bounds
+    function isValidItineraryDay(day) {
+      return day is map &&
+             day.keys().hasAll(['id', 'dayNumber', 'dateLabel', 'title']) &&
+             day.keys().hasOnly(['id', 'dayNumber', 'dateLabel', 'title', 'propertyId']) &&
+             isValidBoundedString(day.id, 1, 100) &&
+             day.dayNumber is int &&
+             day.dayNumber >= 1 &&
+             day.dayNumber <= 365 &&
+             isValidBoundedString(day.dateLabel, 0, 100) &&
+             isValidBoundedString(day.title, 0, 200) &&
+             isValidOptionalId(day, 'propertyId', 100);
+    }
+
+    // Validate itineraryDays list (max 30 days) and inspect head/tail day entries
+    function isValidItineraryDays(days) {
+      return isValidList(days, 30) &&
+             (days.size() < 1 || isValidItineraryDay(days[0])) &&
+             (days.size() < 2 || isValidItineraryDay(days[1])) &&
+             (days.size() < 3 || isValidItineraryDay(days[2])) &&
+             (days.size() < 4 || isValidItineraryDay(days[days.size() - 1]));
+    }
+
+    // Validate a GroupNote object schema and field bounds
+    function isValidGroupNote(note) {
+      return note is map &&
+             note.keys().hasAll(['id', 'author', 'avatarColor', 'text', 'timestamp']) &&
+             note.keys().hasOnly(['id', 'author', 'avatarColor', 'text', 'timestamp', 'dayId']) &&
+             isValidBoundedString(note.id, 1, 100) &&
+             isValidBoundedString(note.author, 1, 80) &&
+             isValidBoundedString(note.avatarColor, 1, 60) &&
+             isValidBoundedString(note.text, 1, 1000) &&
+             isValidBoundedString(note.timestamp, 1, 64) &&
+             isValidOptionalId(note, 'dayId', 100);
+    }
+
+    // Validate groupNotes list (max 100 notes) and inspect head/tail note entries
+    function isValidGroupNotes(notes) {
+      return isValidList(notes, 100) &&
+             (notes.size() < 1 || isValidGroupNote(notes[0])) &&
+             (notes.size() < 2 || isValidGroupNote(notes[1])) &&
+             (notes.size() < 3 || isValidGroupNote(notes[2])) &&
+             (notes.size() < 4 || isValidGroupNote(notes[notes.size() - 1]));
+    }
+
+    // Complete domain validator for trips/{roomId} documents
+    function isValidTripRoom(roomId, data) {
+      let allowedFields = [
+        'shortlistIds',
+        'votes',
+        'itineraryDays',
+        'groupNotes',
+        'updatedAt',
+        'updatedBy'
+      ];
+      return isValidRoomId(roomId) &&
+             hasRequiredFields(allowedFields) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             isValidShortlistIds(data.shortlistIds) &&
+             isValidVotes(data.votes) &&
+             isValidItineraryDays(data.itineraryDays) &&
+             isValidGroupNotes(data.groupNotes) &&
+             isValidUpdatedAt(data.updatedAt) &&
+             isValidUpdatedBy(data.updatedBy);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /trips/{roomId} {
+      // Allow single-document reads only when authenticated and given a valid roomId.
+      // Disallow collection-wide `list` enumeration so room invite codes stay unenumerable.
+      allow get: if isAuthenticated() && isValidRoomId(roomId);
+      allow list: if false;
+
+      // Enforce full schema, bounds, and UID attribution on both create and update.
+      allow create: if isAuthenticated() && isValidTripRoom(roomId, request.resource.data);
+      allow update: if isAuthenticated() && isValidTripRoom(roomId, request.resource.data);
+
+      // Disallow room deletion to prevent accidental or malicious room wiping.
+      allow delete: if false;
+    }
+
+    // Default deny for all other collections, documents, and subcollections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

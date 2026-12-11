@@ -1,0 +1,84 @@
+export type OTACode = 'booking' | 'mmt' | 'agoda';
+
+export type CurrencyCode = 'INR' | 'USD';
+
+export type SyncStatus = 'firebase-live' | 'local-live' | 'connecting';
+
+export interface OTARating {
+  ota: OTACode;
+  name: string;
+  shortName: string;
+  score: number;
+  maxScore: number;
+  reviews: number;
+}
+
+export interface OTADeal {
+  ota: OTACode;
+  name: string;
+  pricePerNight: number;
+  taxesAndFees: number;
+  currency: string;
+  cancellationPolicy: string;
+  availability: string;
+  perks: string[];
+  isBestDeal?: boolean;
+}
+
+export interface AISummary {
+  verdict: string;
+  whatGuestsLoved: string[];
+  bookingTip: string;
+}
+
+export interface Property {
+  id: string;
+  name: string;
+  location: string;
+  destination: string;
+  country: string;
+  propertyType: string;
+  imageUrl: string;
+  tags: string[];
+  basePricePerNight: number;
+  ratings: OTARating[];
+  aiSummary: AISummary;
+  deals: OTADeal[];
+}
+
+export interface ParsedQuery {
+  rawQuery: string;
+  property?: string;
+  destination?: string;
+  nights?: number;
+  monthOrDates?: string;
+  source: 'gemini' | 'local';
+}
+
+export interface ItineraryDay {
+  id: string;
+  dayNumber: number;
+  dateLabel: string;
+  title: string;
+  propertyId?: string;
+}
+
+export interface GroupNote {
+  id: string;
+  author: string;
+  avatarColor: string;
+  text: string;
+  timestamp: string;
+  dayId?: string;
+}
+
+export interface SharedTripState {
+  shortlistIds: string[];
+  votes: Record<string, number>;
+  itineraryDays: ItineraryDay[];
+  groupNotes: GroupNote[];
+  updatedAt: number;
+  updatedBy: string;
+}
+
+export type TabId = 'explore' | 'shortlist' | 'itinerary';
