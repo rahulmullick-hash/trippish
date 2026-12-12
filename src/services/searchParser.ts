@@ -62,11 +62,19 @@ const KNOWN_DESTINATIONS = [
   'mararikulam',
   'kerala',
   'phuket',
+  'nai yang',
   'bangkok',
   'goa',
+  'nerul',
   'bali',
+  'uluwatu',
   'kochi',
   'munnar',
+  'udaipur',
+  'rajasthan',
+  'thailand',
+  'indonesia',
+  'india',
 ];
 
 const FILLER_WORDS = new Set([

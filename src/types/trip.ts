@@ -4,6 +4,10 @@ export type CurrencyCode = 'INR' | 'USD';
 
 export type SyncStatus = 'firebase-live' | 'local-live' | 'connecting';
 
+export type SortOption = 'recommended' | 'price-asc' | 'rating-desc';
+
+export type MinRatingFilter = 0 | 8.5 | 9.0;
+
 export interface OTARating {
   ota: OTACode;
   name: string;

@@ -31,6 +31,8 @@ android/local.properties
 *.apk
 !releases/*.apk
 *.aab
+*.jks
+*.keystore
 
 # Editor directories and files
 .vscode/*

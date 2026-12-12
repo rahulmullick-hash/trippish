@@ -3,6 +3,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Compass, Sparkles } from 'lucide-react';
 import { DealsModal } from './components/DealsModal';
+import { FilterBar } from './components/FilterBar';
 import { HeaderSearch } from './components/HeaderSearch';
 import { ItineraryBoard } from './components/ItineraryBoard';
 import { DesktopNavigation, MobileBottomNavigation } from './components/Navigation';
@@ -13,20 +14,22 @@ import { TripProvider, useTrip } from './context/TripContext';
 
 const QUICK_PROMPTS = [
   'bliss in krabi for 3 nights in December',
-  'luxury houseboat in alleppey for 2 nights',
-  'marari beach resort kerala',
+  'seafront villas in goa for 4 nights',
+  'lakeside haveli in udaipur in January',
+  'cliffside villas in bali for 3 nights',
 ];
 
 const AppShell: React.FC = () => {
   const {
     activeTab,
     setActiveTab,
-    properties,
+    filteredProperties,
     isLoading,
     selectedDealProperty,
     setSelectedDealProperty,
     runSearch,
     clearSearch,
+    resetFilters,
   } = useTrip();
 
   // Android hardware back-button handling via @capacitor/app
@@ -68,13 +71,19 @@ const AppShell: React.FC = () => {
                 <button
                   key={prompt}
                   type="button"
-                  onClick={() => void runSearch(prompt)}
+                  onClick={() => {
+                    resetFilters();
+                    void runSearch(prompt);
+                  }}
                   className="min-h-[36px] px-3 py-1 rounded-full glass-pill text-xs font-medium text-slate-700 hover:text-blue-700 hover:border-blue-400/50 transition-all duration-200 active:scale-95"
                 >
                   &ldquo;{prompt}&rdquo;
                 </button>
               ))}
             </div>
+
+            {/* Destination, Budget, Rating & Sort Filter Bar */}
+            <FilterBar />
 
             {/* Results Grid */}
             {isLoading ? (
@@ -83,9 +92,9 @@ const AppShell: React.FC = () => {
                 <PropertySkeleton />
                 <PropertySkeleton />
               </div>
-            ) : properties.length > 0 ? (
+            ) : filteredProperties.length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {properties.map((property) => (
+                {filteredProperties.map((property) => (
                   <PropertyCard key={property.id} property={property} />
                 ))}
               </div>
@@ -98,11 +107,14 @@ const AppShell: React.FC = () => {
                   No matching stays found
                 </h2>
                 <p className="text-sm text-slate-500 mt-1">
-                  Try clearing one of your search chips or browse all curated group stays.
+                  Try resetting your budget/rating filters or clearing search chips to browse all curated group stays.
                 </p>
                 <button
                   type="button"
-                  onClick={() => void clearSearch()}
+                  onClick={() => {
+                    resetFilters();
+                    void clearSearch();
+                  }}
                   className="mt-4 min-h-[44px] px-5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-all"
                 >
                   Show All Stays

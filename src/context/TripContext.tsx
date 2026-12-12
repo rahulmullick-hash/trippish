@@ -21,8 +21,10 @@ import type {
   CurrencyCode,
   GroupNote,
   ItineraryDay,
+  MinRatingFilter,
   ParsedQuery,
   Property,
+  SortOption,
   SyncStatus,
   TabId,
 } from '../types/trip';
@@ -77,6 +79,12 @@ function writeStorage<T>(key: string, value: T): void {
   }
 }
 
+function getNormalizedTenPointScore(property: Property): number {
+  if (!property.ratings.length) return 0;
+  const total = property.ratings.reduce((sum, r) => sum + (r.score / r.maxScore) * 10, 0);
+  return total / property.ratings.length;
+}
+
 interface TripContextValue {
   activeTab: TabId;
   setActiveTab: (tab: TabId) => void;
@@ -90,6 +98,16 @@ interface TripContextValue {
   setSearchInput: (val: string) => void;
   parsedQuery: ParsedQuery | null;
   properties: Property[];
+  filteredProperties: Property[];
+  selectedDestination: string;
+  setSelectedDestination: (dest: string) => void;
+  maxPriceUsd: number;
+  setMaxPriceUsd: (price: number) => void;
+  minRating: MinRatingFilter;
+  setMinRating: (rating: MinRatingFilter) => void;
+  sortBy: SortOption;
+  setSortBy: (sort: SortOption) => void;
+  resetFilters: () => void;
   isLoading: boolean;
   selectedDealProperty: Property | null;
   setSelectedDealProperty: (property: Property | null) => void;
@@ -131,6 +149,10 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [searchInput, setSearchInput] = useState('');
   const [parsedQuery, setParsedQuery] = useState<ParsedQuery | null>(null);
   const [properties, setProperties] = useState<Property[]>(SEED_PROPERTIES);
+  const [selectedDestination, setSelectedDestination] = useState<string>('All');
+  const [maxPriceUsd, setMaxPriceUsd] = useState<number>(0);
+  const [minRating, setMinRating] = useState<MinRatingFilter>(0);
+  const [sortBy, setSortBy] = useState<SortOption>('recommended');
   const [isLoading, setIsLoading] = useState(false);
   const [selectedDealProperty, setSelectedDealProperty] = useState<Property | null>(null);
 
@@ -434,6 +456,47 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [broadcastRoomMutation]
   );
 
+  const resetFilters = useCallback(() => {
+    setSelectedDestination('All');
+    setMaxPriceUsd(0);
+    setMinRating(0);
+    setSortBy('recommended');
+  }, []);
+
+  const filteredProperties = useMemo(() => {
+    const result = properties.filter((item) => {
+      if (selectedDestination !== 'All') {
+        const destLower = selectedDestination.toLowerCase();
+        const matchesDest =
+          item.destination.toLowerCase().includes(destLower) ||
+          item.location.toLowerCase().includes(destLower);
+        if (!matchesDest) return false;
+      }
+
+      if (maxPriceUsd > 0 && item.basePricePerNight > maxPriceUsd) {
+        return false;
+      }
+
+      if (minRating > 0 && getNormalizedTenPointScore(item) < minRating) {
+        return false;
+      }
+
+      return true;
+    });
+
+    if (sortBy === 'price-asc') {
+      return [...result].sort((a, b) => a.basePricePerNight - b.basePricePerNight);
+    }
+
+    if (sortBy === 'rating-desc') {
+      return [...result].sort(
+        (a, b) => getNormalizedTenPointScore(b) - getNormalizedTenPointScore(a)
+      );
+    }
+
+    return result;
+  }, [properties, selectedDestination, maxPriceUsd, minRating, sortBy]);
+
   const shortlistedProperties = useMemo(
     () => SEED_PROPERTIES.filter((p) => shortlistIds.includes(p.id)),
     [shortlistIds]
@@ -453,6 +516,16 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSearchInput,
       parsedQuery,
       properties,
+      filteredProperties,
+      selectedDestination,
+      setSelectedDestination,
+      maxPriceUsd,
+      setMaxPriceUsd,
+      minRating,
+      setMinRating,
+      sortBy,
+      setSortBy,
+      resetFilters,
       isLoading,
       selectedDealProperty,
       setSelectedDealProperty,
@@ -486,6 +559,12 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
       searchInput,
       parsedQuery,
       properties,
+      filteredProperties,
+      selectedDestination,
+      maxPriceUsd,
+      minRating,
+      sortBy,
+      resetFilters,
       isLoading,
       selectedDealProperty,
       shortlistIds,
