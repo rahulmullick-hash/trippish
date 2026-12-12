@@ -38,19 +38,19 @@ export const ShortlistView: React.FC = memo(() => {
       (p, idx) =>
         `${idx + 1}. ${p.name} (${p.location}) — ${votes[p.id] ?? 0} group votes • from ${formatPrice(p.basePricePerNight, currency)}/night`
     );
-    const shareText = `trippish group shortlist (Room #${roomId}):\n${summaryLines.join('\n')}`;
+    const shareText = `trip-ish group shortlist (Room #${roomId}):\n${summaryLines.join('\n')}`;
 
     try {
       if (Capacitor.isNativePlatform()) {
         await Share.share({
-          title: 'trippish — Group Hotel Shortlist',
+          title: 'trip-ish — Group Hotel Shortlist',
           text: shareText,
-          dialogTitle: 'Share shortlist with your group',
+          dialogTitle: 'Share shortlist with the group',
         });
         setShareFeedback('Shared!');
       } else if (navigator.share) {
         await navigator.share({
-          title: 'trippish — Group Hotel Shortlist',
+          title: 'trip-ish — Group Hotel Shortlist',
           text: shareText,
         });
         setShareFeedback('Shared!');

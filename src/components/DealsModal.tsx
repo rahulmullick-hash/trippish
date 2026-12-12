@@ -1,8 +1,12 @@
 import React, { memo, useEffect } from 'react';
-import { Check, ExternalLink, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { Check, ExternalLink, Globe2, Search, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { OTA_META } from '../data/properties';
 import { useTrip } from '../context/TripContext';
-import { buildOtaDealUrl, openExternalDealUrl } from '../services/linkHandoff';
+import {
+  buildGoogleWebSearchUrl,
+  buildOtaDealUrl,
+  openExternalDealUrl,
+} from '../services/linkHandoff';
 import { formatPrice } from '../utils/currency';
 
 export const DealsModal: React.FC = memo(() => {
@@ -22,6 +26,7 @@ export const DealsModal: React.FC = memo(() => {
   if (!selectedDealProperty) return null;
 
   const nights = parsedQuery?.nights && parsedQuery.nights > 0 ? parsedQuery.nights : 1;
+  const googleWebUrl = buildGoogleWebSearchUrl(selectedDealProperty, parsedQuery);
 
   return (
     <div
@@ -43,7 +48,7 @@ export const DealsModal: React.FC = memo(() => {
           <div>
             <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-blue-600 mb-1">
               <Sparkles className="w-3.5 h-3.5" />
-              Live Multi-OTA Comparison
+              Google Hotels + Multi-OTA Comparison
             </span>
             <h2 id="deals-modal-title" className="text-xl font-extrabold text-slate-900">
               {selectedDealProperty.name}
@@ -64,7 +69,7 @@ export const DealsModal: React.FC = memo(() => {
           </button>
         </div>
 
-        {/* Deals List */}
+        {/* Deals List (Google Hotels, Booking.com, MakeMyTrip, Agoda) */}
         <div className="mt-4 space-y-3">
           {selectedDealProperty.deals.map((deal) => {
             const meta = OTA_META[deal.ota];
@@ -137,7 +142,11 @@ export const DealsModal: React.FC = memo(() => {
                       onClick={(e) => openExternalDealUrl(dealUrl, e)}
                       className="min-h-[44px] px-5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.97] text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-md shadow-blue-600/20 transition-all duration-200 ease-butter shrink-0"
                     >
-                      <span>Book on {meta.shortName}</span>
+                      <span>
+                        {deal.ota === 'google'
+                          ? 'Open Google Hotels'
+                          : `Book on ${meta.shortName}`}
+                      </span>
                       <ExternalLink className="w-4 h-4" />
                     </a>
                   </div>
@@ -145,6 +154,27 @@ export const DealsModal: React.FC = memo(() => {
               </div>
             );
           })}
+        </div>
+
+        {/* Direct Google.com Web Search Footer */}
+        <div className="mt-4 pt-4 border-t border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-slate-600">
+            <Globe2 className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>
+              Want direct hotel contact details, official websites, or smaller regional portals?
+            </span>
+          </div>
+          <a
+            href={googleWebUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => openExternalDealUrl(googleWebUrl, e)}
+            className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 shrink-0"
+          >
+            <Search className="w-4 h-4" />
+            <span>Search on Google.com</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
         </div>
       </div>
     </div>

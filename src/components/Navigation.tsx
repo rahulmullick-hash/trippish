@@ -55,9 +55,10 @@ export const DesktopNavigation: React.FC = memo(() => {
       </div>
 
       <div className="text-xs font-medium text-slate-500 hidden lg:block">
-        Comparing <span className="text-slate-700 font-semibold">Booking.com</span>,{' '}
-        <span className="text-slate-700 font-semibold">MakeMyTrip</span> &{' '}
-        <span className="text-slate-700 font-semibold">Agoda</span> in real time
+        Comparing <span className="text-slate-700 font-semibold">Google Hotels</span>,{' '}
+        <span className="text-slate-700 font-semibold">Booking.com</span>,{' '}
+        <span className="text-slate-700 font-semibold">MakeMyTrip</span> &amp;{' '}
+        <span className="text-slate-700 font-semibold">Agoda</span> worldwide
       </div>
     </nav>
   );

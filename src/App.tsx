@@ -1,9 +1,10 @@
 import React, { useEffect } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { Compass, Sparkles } from 'lucide-react';
+import { Compass, ExternalLink, Search, Sparkles } from 'lucide-react';
 import { DealsModal } from './components/DealsModal';
 import { FilterBar } from './components/FilterBar';
+import { GlobalSearchBanner } from './components/GlobalSearchBanner';
 import { HeaderSearch } from './components/HeaderSearch';
 import { ItineraryBoard } from './components/ItineraryBoard';
 import { DesktopNavigation, MobileBottomNavigation } from './components/Navigation';
@@ -11,12 +12,13 @@ import { PropertyCard } from './components/PropertyCard';
 import { PropertySkeleton } from './components/PropertySkeleton';
 import { ShortlistView } from './components/ShortlistView';
 import { TripProvider, useTrip } from './context/TripContext';
+import { buildGoogleWebSearchUrl, openExternalDealUrl } from './services/linkHandoff';
 
 const QUICK_PROMPTS = [
+  'hotels in Shimla for 3 nights in January',
   'bliss in krabi for 3 nights in December',
-  'seafront villas in goa for 4 nights',
-  'lakeside haveli in udaipur in January',
-  'cliffside villas in bali for 3 nights',
+  'boutique stays in Tokyo for 5 nights',
+  'seafront villas in Goa for 4 nights',
 ];
 
 const AppShell: React.FC = () => {
@@ -30,6 +32,8 @@ const AppShell: React.FC = () => {
     runSearch,
     clearSearch,
     resetFilters,
+    searchInput,
+    parsedQuery,
   } = useTrip();
 
   // Android hardware back-button handling via @capacitor/app
@@ -53,6 +57,11 @@ const AppShell: React.FC = () => {
     };
   }, [activeTab, selectedDealProperty, setActiveTab, setSelectedDealProperty]);
 
+  const fallbackGoogleUrl = buildGoogleWebSearchUrl(
+    searchInput.trim() || 'best hotels and resorts',
+    parsedQuery
+  );
+
   return (
     <div className="min-h-screen flex flex-col pb-24 md:pb-12">
       <HeaderSearch />
@@ -61,11 +70,11 @@ const AppShell: React.FC = () => {
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 sm:pt-5">
         {activeTab === 'explore' && (
           <div className="space-y-4">
-            {/* Quick Natural-Language Suggestions */}
+            {/* Quick Worldwide Natural-Language Suggestions */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500">
                 <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                Try:
+                Try any city or hotel:
               </span>
               {QUICK_PROMPTS.map((prompt) => (
                 <button
@@ -85,6 +94,9 @@ const AppShell: React.FC = () => {
             {/* Destination, Budget, Rating & Sort Filter Bar */}
             <FilterBar />
 
+            {/* Live Google.com & Global OTA Metasearch Banner */}
+            <GlobalSearchBanner />
+
             {/* Results Grid */}
             {isLoading ? (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -99,26 +111,41 @@ const AppShell: React.FC = () => {
                 ))}
               </div>
             ) : (
-              <div className="glass-surface rounded-3xl p-10 text-center max-w-lg mx-auto mt-6 animate-fade-up">
-                <div className="w-12 h-12 rounded-2xl bg-blue-600/10 text-blue-600 flex items-center justify-center mx-auto mb-3">
+              <div className="glass-surface rounded-3xl p-10 text-center max-w-lg mx-auto mt-6 animate-fade-up space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-blue-600/10 text-blue-600 flex items-center justify-center mx-auto">
                   <Compass className="w-6 h-6" />
                 </div>
-                <h2 className="text-lg font-extrabold text-slate-900">
-                  No matching stays found
-                </h2>
-                <p className="text-sm text-slate-500 mt-1">
-                  Try resetting your budget/rating filters or clearing search chips to browse all curated group stays.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetFilters();
-                    void clearSearch();
-                  }}
-                  className="mt-4 min-h-[44px] px-5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-all"
-                >
-                  Show All Stays
-                </button>
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900">
+                    No stays matched your strict budget/rating filter
+                  </h2>
+                  <p className="text-sm text-slate-500 mt-1">
+                    Reset filters to view all discovered stays or search directly on Google.com.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetFilters();
+                      void clearSearch();
+                    }}
+                    className="min-h-[44px] px-5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-all"
+                  >
+                    Show All Stays
+                  </button>
+                  <a
+                    href={fallbackGoogleUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => openExternalDealUrl(fallbackGoogleUrl, e)}
+                    className="min-h-[44px] px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-all"
+                  >
+                    <Search className="w-4 h-4" />
+                    <span>Find on Google.com</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
               </div>
             )}
           </div>

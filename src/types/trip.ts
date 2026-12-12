@@ -1,4 +1,4 @@
-export type OTACode = 'booking' | 'mmt' | 'agoda';
+export type OTACode = 'google' | 'booking' | 'mmt' | 'agoda';
 
 export type CurrencyCode = 'INR' | 'USD';
 
@@ -48,6 +48,7 @@ export interface Property {
   ratings: OTARating[];
   aiSummary: AISummary;
   deals: OTADeal[];
+  isLiveDiscovery?: boolean;
 }
 
 export interface ParsedQuery {

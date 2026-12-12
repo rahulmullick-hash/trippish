@@ -15,7 +15,7 @@ import {
   subscribeToTripRoom,
   updateUrlWithRoomId,
 } from '../services/firebaseSync';
-import { searchProperties } from '../services/hotelService';
+import { getAllKnownProperties, searchProperties } from '../services/hotelService';
 import { parseSearchQuery } from '../services/searchParser';
 import type {
   CurrencyCode,
@@ -497,10 +497,12 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return result;
   }, [properties, selectedDestination, maxPriceUsd, minRating, sortBy]);
 
-  const shortlistedProperties = useMemo(
-    () => SEED_PROPERTIES.filter((p) => shortlistIds.includes(p.id)),
-    [shortlistIds]
-  );
+  const shortlistedProperties = useMemo(() => {
+    const map = new Map<string, Property>();
+    for (const p of getAllKnownProperties()) map.set(p.id, p);
+    for (const p of properties) map.set(p.id, p);
+    return shortlistIds.map((id) => map.get(id)).filter((p): p is Property => Boolean(p));
+  }, [shortlistIds, properties]);
 
   const value = useMemo<TripContextValue>(
     () => ({

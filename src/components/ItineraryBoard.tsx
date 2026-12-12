@@ -7,8 +7,8 @@ import {
   Send,
   Trash2,
 } from 'lucide-react';
-import { SEED_PROPERTIES } from '../data/properties';
 import { useTrip } from '../context/TripContext';
+import { getAllKnownProperties } from '../services/hotelService';
 import { formatPrice } from '../utils/currency';
 
 export const ItineraryBoard: React.FC = memo(() => {
@@ -30,8 +30,9 @@ export const ItineraryBoard: React.FC = memo(() => {
   const [noteAuthor, setNoteAuthor] = useState('Traveler');
   const [noteText, setNoteText] = useState('');
 
+  const allKnown = getAllKnownProperties();
   const assignableProperties =
-    shortlistedProperties.length > 0 ? shortlistedProperties : SEED_PROPERTIES;
+    shortlistedProperties.length > 0 ? shortlistedProperties : allKnown;
 
   const handleAddDay = (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,7 +96,7 @@ export const ItineraryBoard: React.FC = memo(() => {
         {/* Day Cards */}
         <div className="space-y-3">
           {itineraryDays.map((day) => {
-            const assignedProperty = SEED_PROPERTIES.find((p) => p.id === day.propertyId);
+            const assignedProperty = allKnown.find((p) => p.id === day.propertyId);
 
             return (
               <div

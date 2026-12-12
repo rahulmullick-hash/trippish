@@ -4,6 +4,7 @@ import {
   Calendar,
   Check,
   Clock,
+  Globe2,
   Link2,
   MapPin,
   Radio,
@@ -74,37 +75,44 @@ export const HeaderSearch: React.FC = memo(() => {
   );
 
   return (
-    <header className="sticky top-0 z-40 pt-safe glass-surface-strong border-b border-white/70 transition-all duration-300 ease-butter">
+    <header className="sticky top-0 z-40 pt-safe glass-surface-strong border-b border-white/80 transition-all duration-300 ease-butter">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 sm:py-3.5">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          {/* Top Row: Brand Lockup + Currency & Live Room Controls */}
+          {/* Top Row: Elevated trip-ish Brand Lockup + Mobile Currency Toggle */}
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => void clearSearch()}
-              className="group flex items-center gap-2.5 text-left min-h-[44px] focus:outline-none"
-              aria-label="trippish home"
+              className="group flex items-center gap-3 text-left min-h-[44px] focus:outline-none"
+              aria-label="trip-ish home"
             >
-              <div className="relative flex items-center justify-center w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-600 via-blue-500 to-sky-400 text-white shadow-md shadow-blue-600/25 transition-transform duration-300 ease-butter group-hover:scale-105 group-active:scale-95 shrink-0">
-                <MapPin className="w-5 h-5 stroke-[2.4]" />
-                <Sparkles className="w-3 h-3 absolute -top-1 -right-1 text-amber-300 fill-amber-300 drop-shadow" />
+              {/* Upgraded Layered Squircle Brand Emblem */}
+              <div className="relative flex items-center justify-center w-11 h-11 rounded-2xl bg-gradient-to-br from-[#1E3A8A] via-[#2563EB] to-[#06B6D4] text-white shadow-lg shadow-blue-600/25 ring-1 ring-white/50 transition-transform duration-300 ease-butter group-hover:scale-105 group-active:scale-95 shrink-0">
+                <div className="absolute inset-[1px] rounded-[15px] bg-gradient-to-b from-white/20 to-transparent pointer-events-none" />
+                <MapPin className="w-5 h-5 stroke-[2.5] drop-shadow-sm" />
+                <Sparkles className="w-3.5 h-3.5 absolute -top-1 -right-1 text-amber-300 fill-amber-300 drop-shadow" />
               </div>
+
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#2563EB] lowercase leading-none">
-                    trippish
+                  <span className="text-2xl sm:text-[26px] font-extrabold tracking-tight leading-none">
+                    <span className="text-slate-900">trip</span>
+                    <span className="bg-gradient-to-r from-blue-600 via-indigo-500 to-cyan-500 bg-clip-text text-transparent">
+                      -ish
+                    </span>
                   </span>
-                  <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-600/10 text-blue-700 border border-blue-500/20">
-                    let&apos;s trip
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-gradient-to-r from-blue-600/10 to-cyan-500/10 text-blue-700 border border-blue-500/20">
+                    <Globe2 className="w-2.5 h-2.5" />
+                    global stays
                   </span>
                 </div>
                 <p className="text-[11px] sm:text-xs text-slate-500 font-medium mt-0.5 hidden sm:block">
-                  Let&apos;s trip, more or less — group stays without the chaos
+                  Every stay on Earth — compared across Google.com &amp; top OTAs
                 </p>
               </div>
             </button>
 
-            {/* Currency Toggle (₹ INR / $ USD) + Live Room Sync Pill (Mobile & Tablet right-aligned) */}
+            {/* Mobile Currency Toggle */}
             <div className="flex items-center gap-2 lg:hidden">
               <div
                 role="group"
@@ -137,7 +145,7 @@ export const HeaderSearch: React.FC = memo(() => {
             </div>
           </div>
 
-          {/* Top-Pinned Natural Language Search Form */}
+          {/* Top-Pinned Natural Language Worldwide Search Form */}
           <form
             onSubmit={handleSubmit}
             className="flex-1 max-w-xl flex items-center gap-2 p-1.5 rounded-2xl glass-pill shadow-sm focus-within:ring-2 focus-within:ring-blue-500/35 focus-within:border-blue-400/60 transition-all duration-200"
@@ -150,8 +158,8 @@ export const HeaderSearch: React.FC = memo(() => {
               type="text"
               value={localValue}
               onChange={(e) => setLocalValue(e.target.value)}
-              placeholder='Try: "bliss in krabi for 3 nights in December"'
-              aria-label="Search hotels in natural language"
+              placeholder='Search any hotel or city worldwide (e.g. "resorts in Shimla for 3 nights")'
+              aria-label="Search any hotel or city worldwide in natural language"
               className="w-full bg-transparent text-sm sm:text-[15px] text-slate-800 placeholder:text-slate-400 focus:outline-none min-h-[40px]"
             />
             {localValue && (
@@ -170,17 +178,19 @@ export const HeaderSearch: React.FC = memo(() => {
             <button
               type="submit"
               disabled={isLoading}
-              className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.97] disabled:opacity-60 text-white text-sm font-semibold shadow-sm shadow-blue-600/25 transition-all duration-200 ease-butter shrink-0"
+              className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.97] disabled:opacity-60 text-white text-sm font-semibold shadow-sm shadow-blue-600/25 transition-all duration-200 ease-butter shrink-0"
             >
-              {isLoading ? 'Searching…' : 'Search'}
+              {isLoading ? 'Discovering…' : 'Search'}
             </button>
           </form>
 
           {/* Desktop Right Toolbar: Live Room Sync + ₹ INR / $ USD Switcher */}
           <div className="flex items-center justify-between lg:justify-end gap-2">
-            {/* Live Collaborative Room Pill */}
             {editingRoom ? (
-              <form onSubmit={handleRoomSave} className="inline-flex items-center gap-1.5 glass-pill px-2 py-1 rounded-xl">
+              <form
+                onSubmit={handleRoomSave}
+                className="inline-flex items-center gap-1.5 glass-pill px-2 py-1 rounded-xl"
+              >
                 <Users className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                 <input
                   type="text"
@@ -242,12 +252,15 @@ export const HeaderSearch: React.FC = memo(() => {
                   title="Copy room invite link"
                   className="min-w-[32px] min-h-[32px] rounded-lg hover:bg-blue-600/10 text-blue-600 flex items-center justify-center transition-colors"
                 >
-                  {copiedRoom ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Link2 className="w-3.5 h-3.5" />}
+                  {copiedRoom ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Link2 className="w-3.5 h-3.5" />
+                  )}
                 </button>
               </div>
             )}
 
-            {/* Desktop Currency Switcher */}
             <div
               role="group"
               aria-label="Desktop currency selector"

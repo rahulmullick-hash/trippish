@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">trippish</string>
-    <string name="title_activity_main">trippish</string>
+    <string name="app_name">trip-ish</string>
+    <string name="title_activity_main">trip-ish</string>
     <string name="package_name">com.letstrip.app</string>
     <string name="custom_url_scheme">com.letstrip.app</string>
 </resources>

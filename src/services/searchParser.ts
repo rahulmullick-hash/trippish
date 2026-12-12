@@ -64,17 +64,92 @@ const KNOWN_DESTINATIONS = [
   'phuket',
   'nai yang',
   'bangkok',
+  'pattaya',
+  'koh samui',
+  'chiang mai',
   'goa',
   'nerul',
+  'candolim',
+  'anjuna',
+  'vagator',
+  'palolem',
   'bali',
   'uluwatu',
+  'ubud',
+  'seminyak',
+  'canggu',
   'kochi',
   'munnar',
+  'wayanad',
+  'varkala',
+  'kovalam',
   'udaipur',
+  'jaipur',
+  'jodhpur',
+  'jaisalmer',
   'rajasthan',
+  'mumbai',
+  'delhi',
+  'new delhi',
+  'bangalore',
+  'bengaluru',
+  'hyderabad',
+  'chennai',
+  'kolkata',
+  'pune',
+  'manali',
+  'shimla',
+  'kasol',
+  'dharamshala',
+  'mussoorie',
+  'rishikesh',
+  'nainital',
+  'pondicherry',
+  'puducherry',
+  'coorg',
+  'chikmagalur',
+  'ooty',
+  'kodaikanal',
+  'gokarna',
+  'hampi',
+  'darjeeling',
+  'gangtok',
+  'shillong',
+  'andaman',
+  'havelock',
+  'leh',
+  'ladakh',
+  'srinagar',
+  'gulmarg',
+  'lonavala',
+  'mahabaleshwar',
+  'alibaug',
+  'singapore',
+  'dubai',
+  'abu dhabi',
+  'maldives',
+  'sri lanka',
+  'colombo',
+  'galle',
+  'vietnam',
+  'hanoi',
+  'da nang',
+  'ho chi minh',
+  'tokyo',
+  'kyoto',
+  'osaka',
+  'seoul',
+  'london',
+  'paris',
+  'rome',
+  'amsterdam',
+  'barcelona',
+  'new york',
+  'sydney',
   'thailand',
   'indonesia',
   'india',
+  'japan',
 ];
 
 const FILLER_WORDS = new Set([
@@ -91,10 +166,22 @@ const FILLER_WORDS = new Set([
   'an',
   'the',
   'hotel',
+  'hotels',
   'resort',
+  'resorts',
   'stay',
+  'stays',
+  'villa',
+  'villas',
+  'hostel',
+  'hostels',
+  'homestay',
+  'homestays',
   'place',
+  'places',
+  'options',
   'room',
+  'rooms',
   'called',
   'named',
   'in',
@@ -103,7 +190,6 @@ const FILLER_WORDS = new Set([
   'around',
   'sometime',
   'during',
-  'around',
   'with',
   'my',
   'friends',
@@ -112,6 +198,12 @@ const FILLER_WORDS = new Set([
   'trip',
   'night',
   'nights',
+  'best',
+  'good',
+  'top',
+  'cheap',
+  'luxury',
+  'budget',
 ]);
 
 function toTitleCase(value: string): string {
@@ -140,34 +232,44 @@ export function parseQueryLocally(rawQuery: string): ParsedQuery {
 
   // 2. Extract month or date phrase
   let monthOrDates: string | undefined;
-  const monthRegex = new RegExp(`\\b(?:sometime\\s+in\\s+|in\\s+|during\\s+)?(${MONTHS.join('|')})(?:\\s+(\\d{1,2}))?\\b`, 'i');
+  const monthRegex = new RegExp(
+    `\\b(?:sometime\\s+in\\s+|in\\s+|during\\s+)?(${MONTHS.join('|')})(?:\\s+(\\d{1,2}))?\\b`,
+    'i'
+  );
   const monthMatch = working.match(monthRegex);
   if (monthMatch) {
-    const canonicalMonth = MONTH_CANONICAL[monthMatch[1].toLowerCase()] || toTitleCase(monthMatch[1]);
+    const canonicalMonth =
+      MONTH_CANONICAL[monthMatch[1].toLowerCase()] || toTitleCase(monthMatch[1]);
     monthOrDates = monthMatch[2] ? `${canonicalMonth} ${monthMatch[2]}` : canonicalMonth;
     working = working.replace(monthMatch[0], ' ');
   } else {
-    const weekendMatch = working.match(/\b(this weekend|next weekend|next week|next month)\b/i);
+    const weekendMatch = working.match(
+      /\b(this weekend|next weekend|next week|next month)\b/i
+    );
     if (weekendMatch) {
       monthOrDates = toTitleCase(weekendMatch[1]);
       working = working.replace(weekendMatch[0], ' ');
     }
   }
 
-  // 3. Extract destination (known destinations first, then "in <location>" pattern)
+  // 3. Extract destination (known destinations first, then flexible "in/at/near/to <Any City>" pattern)
   let destination: string | undefined;
   for (const dest of KNOWN_DESTINATIONS) {
     const destRegex = new RegExp(`\\b${dest}\\b`, 'i');
-    const match = working.match(destRegex);
-    if (match) {
+    if (destRegex.test(working)) {
       destination = toTitleCase(dest);
-      working = working.replace(new RegExp(`\\b(?:in|at|near)\\s+${dest}\\b|\\b${dest}\\b`, 'i'), ' ');
+      working = working.replace(
+        new RegExp(`\\b(?:in|at|near|around|to)\\s+${dest}\\b|\\b${dest}\\b`, 'i'),
+        ' '
+      );
       break;
     }
   }
 
   if (!destination) {
-    const inLocMatch = working.match(/\b(?:in|at|near)\s+([a-z]{3,}(?:\s+[a-z]{3,})?)\b/i);
+    const inLocMatch = working.match(
+      /\b(?:in|at|near|around|to)\s+([a-z]{3,}(?:\s+[a-z]{3,}){0,2}?)(?=\s+(?:for|sometime|during|with|on|under|from)\b|$)/i
+    );
     if (inLocMatch) {
       const candidate = inLocMatch[1].trim();
       if (!MONTH_CANONICAL[candidate.toLowerCase()]) {
@@ -180,7 +282,7 @@ export function parseQueryLocally(rawQuery: string): ParsedQuery {
   // 4. Extract property name ("called X" / "named X" or remaining non-filler tokens)
   let property: string | undefined;
   const calledMatch = cleaned.match(
-    /\b(?:called|named)\s+([a-z0-9\s'&-]+?)(?=\s+(?:in|at|for|sometime|during|on)\b|$)/i
+    /\b(?:called|named)\s+([a-z0-9\s'&-]+?)(?=\s+(?:in|at|near|for|sometime|during|on)\b|$)/i
   );
   if (calledMatch && calledMatch[1].trim()) {
     property = toTitleCase(calledMatch[1]);
@@ -191,7 +293,13 @@ export function parseQueryLocally(rawQuery: string): ParsedQuery {
       .filter((t) => t.length > 1 && !FILLER_WORDS.has(t.toLowerCase()));
 
     if (remainingTokens.length > 0) {
-      property = toTitleCase(remainingTokens.join(' '));
+      const candidate = toTitleCase(remainingTokens.join(' '));
+      // If user typed just a bare city/country name like "Shimla" or "Zurich", treat single/short unknown phrase as destination when destination is unset
+      if (!destination && remainingTokens.length <= 2 && !/\b(hotel|resort|inn|palace|taj|marriott|hilton|hyatt|oberoi|itc|radisson|leela|novotel|ibis|zostel)\b/i.test(cleaned)) {
+        destination = candidate;
+      } else {
+        property = candidate;
+      }
     }
   }
 
@@ -257,7 +365,8 @@ export async function parseSearchQuery(rawQuery: string): Promise<ParsedQuery> {
       rawQuery: trimmed,
       property: parsed.property ? String(parsed.property).trim() : undefined,
       destination: parsed.destination ? String(parsed.destination).trim() : undefined,
-      nights: typeof parsed.nights === 'number' && parsed.nights > 0 ? parsed.nights : undefined,
+      nights:
+        typeof parsed.nights === 'number' && parsed.nights > 0 ? parsed.nights : undefined,
       monthOrDates: parsed.monthOrDates ? String(parsed.monthOrDates).trim() : undefined,
       source: 'gemini',
     };

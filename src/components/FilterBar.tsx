@@ -4,7 +4,24 @@ import { useTrip } from '../context/TripContext';
 import type { MinRatingFilter, SortOption } from '../types/trip';
 import { formatPrice } from '../utils/currency';
 
-const DESTINATIONS = ['All', 'Goa', 'Udaipur', 'Munnar', 'Kerala', 'Krabi', 'Phuket', 'Bali'];
+const DESTINATIONS = [
+  'All',
+  'Goa',
+  'Mumbai',
+  'Manali',
+  'Rishikesh',
+  'Jaipur',
+  'Udaipur',
+  'Pondicherry',
+  'Coorg',
+  'Kerala',
+  'Munnar',
+  'Krabi',
+  'Phuket',
+  'Bali',
+  'Singapore',
+  'Dubai',
+];
 
 const MAX_BUDGET_TIERS_USD = [
   { label: 'Any Budget', value: 0 },
