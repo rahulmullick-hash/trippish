@@ -54,13 +54,20 @@ const MONTH_CANONICAL: Record<string, string> = {
   december: 'December',
 };
 
-const KNOWN_DESTINATIONS = [
-  'krabi',
-  'klong muang',
+export const KNOWN_DESTINATIONS = [
+  'kerala',
+  'kochi',
+  'munnar',
   'alleppey',
   'alappuzha',
   'mararikulam',
-  'kerala',
+  'wayanad',
+  'varkala',
+  'kovalam',
+  'kumarakom',
+  'thekkady',
+  'krabi',
+  'klong muang',
   'phuket',
   'nai yang',
   'bangkok',
@@ -78,11 +85,6 @@ const KNOWN_DESTINATIONS = [
   'ubud',
   'seminyak',
   'canggu',
-  'kochi',
-  'munnar',
-  'wayanad',
-  'varkala',
-  'kovalam',
   'udaipur',
   'jaipur',
   'jodhpur',
@@ -101,9 +103,11 @@ const KNOWN_DESTINATIONS = [
   'shimla',
   'kasol',
   'dharamshala',
+  'himachal',
   'mussoorie',
   'rishikesh',
   'nainital',
+  'uttarakhand',
   'pondicherry',
   'puducherry',
   'coorg',
@@ -121,6 +125,7 @@ const KNOWN_DESTINATIONS = [
   'ladakh',
   'srinagar',
   'gulmarg',
+  'kashmir',
   'lonavala',
   'mahabaleshwar',
   'alibaug',
@@ -151,6 +156,42 @@ const KNOWN_DESTINATIONS = [
   'india',
   'japan',
 ];
+
+// Explicit common spelling variations and typos -> canonical destination
+const DESTINATION_ALIASES: Record<string, string> = {
+  kerela: 'Kerala',
+  kerla: 'Kerala',
+  keralam: 'Kerala',
+  cochin: 'Kochi',
+  allepey: 'Alleppey',
+  allapuzha: 'Alleppey',
+  munar: 'Munnar',
+  waynad: 'Wayanad',
+  kovallam: 'Kovalam',
+  banglore: 'Bengaluru',
+  bangaluru: 'Bengaluru',
+  bombay: 'Mumbai',
+  pondichery: 'Pondicherry',
+  puduchery: 'Pondicherry',
+  pondi: 'Pondicherry',
+  udaipir: 'Udaipur',
+  udaipoor: 'Udaipur',
+  jaipoor: 'Jaipur',
+  manalli: 'Manali',
+  shimlla: 'Shimla',
+  simla: 'Shimla',
+  rishikes: 'Rishikesh',
+  hrishikesh: 'Rishikesh',
+  mussorie: 'Mussoorie',
+  musoorie: 'Mussoorie',
+  darjiling: 'Darjeeling',
+  kodai: 'Kodaikanal',
+  madikeri: 'Coorg',
+  kodagu: 'Coorg',
+  singapor: 'Singapore',
+  maldive: 'Maldives',
+  tailand: 'Thailand',
+};
 
 const FILLER_WORDS = new Set([
   'i',
@@ -214,6 +255,70 @@ function toTitleCase(value: string): string {
     .join(' ');
 }
 
+function levenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  const curr = new Array<number>(b.length + 1);
+
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
+  }
+  return prev[b.length];
+}
+
+export function resolveDestinationTypo(rawCandidate: string): {
+  canonical: string;
+  wasCorrected: boolean;
+} {
+  const lower = rawCandidate.trim().toLowerCase();
+  if (!lower) return { canonical: '', wasCorrected: false };
+
+  if (DESTINATION_ALIASES[lower]) {
+    const target = DESTINATION_ALIASES[lower];
+    return {
+      canonical: target,
+      wasCorrected: target.toLowerCase() !== lower,
+    };
+  }
+
+  const exactKnown = KNOWN_DESTINATIONS.find((d) => d === lower);
+  if (exactKnown) {
+    return { canonical: toTitleCase(exactKnown), wasCorrected: false };
+  }
+
+  // Fuzzy match single-word or multi-word destination typos (edit distance <= 1 for 5-6 chars, <= 2 for 7+ chars)
+  if (lower.length >= 5) {
+    const maxDist = lower.length >= 7 ? 2 : 1;
+    let bestMatch = '';
+    let bestDist = maxDist + 1;
+
+    for (const known of KNOWN_DESTINATIONS) {
+      if (Math.abs(known.length - lower.length) > maxDist) continue;
+      // Require same starting letter to avoid false swaps across unrelated short cities
+      if (known[0] !== lower[0]) continue;
+      const dist = levenshteinDistance(lower, known);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestMatch = known;
+      }
+    }
+
+    if (bestMatch && bestDist <= maxDist) {
+      return { canonical: toTitleCase(bestMatch), wasCorrected: true };
+    }
+  }
+
+  return { canonical: toTitleCase(rawCandidate), wasCorrected: false };
+}
+
 export function parseQueryLocally(rawQuery: string): ParsedQuery {
   const cleaned = rawQuery.trim();
   if (!cleaned) {
@@ -252,17 +357,36 @@ export function parseQueryLocally(rawQuery: string): ParsedQuery {
     }
   }
 
-  // 3. Extract destination (known destinations first, then flexible "in/at/near/to <Any City>" pattern)
+  // 3. Extract destination (check aliases & known destinations first, then "in/at/near <Place>" with typo correction)
   let destination: string | undefined;
-  for (const dest of KNOWN_DESTINATIONS) {
-    const destRegex = new RegExp(`\\b${dest}\\b`, 'i');
-    if (destRegex.test(working)) {
-      destination = toTitleCase(dest);
+  let correctedFrom: string | undefined;
+
+  for (const [alias, canonical] of Object.entries(DESTINATION_ALIASES)) {
+    const aliasRegex = new RegExp(`\\b${alias}\\b`, 'i');
+    if (aliasRegex.test(working)) {
+      destination = canonical;
+      if (alias.toLowerCase() !== canonical.toLowerCase()) {
+        correctedFrom = toTitleCase(alias);
+      }
       working = working.replace(
-        new RegExp(`\\b(?:in|at|near|around|to)\\s+${dest}\\b|\\b${dest}\\b`, 'i'),
+        new RegExp(`\\b(?:in|at|near|around|to)\\s+${alias}\\b|\\b${alias}\\b`, 'i'),
         ' '
       );
       break;
+    }
+  }
+
+  if (!destination) {
+    for (const dest of KNOWN_DESTINATIONS) {
+      const destRegex = new RegExp(`\\b${dest}\\b`, 'i');
+      if (destRegex.test(working)) {
+        destination = toTitleCase(dest);
+        working = working.replace(
+          new RegExp(`\\b(?:in|at|near|around|to)\\s+${dest}\\b|\\b${dest}\\b`, 'i'),
+          ' '
+        );
+        break;
+      }
     }
   }
 
@@ -273,13 +397,17 @@ export function parseQueryLocally(rawQuery: string): ParsedQuery {
     if (inLocMatch) {
       const candidate = inLocMatch[1].trim();
       if (!MONTH_CANONICAL[candidate.toLowerCase()]) {
-        destination = toTitleCase(candidate);
+        const resolved = resolveDestinationTypo(candidate);
+        destination = resolved.canonical;
+        if (resolved.wasCorrected) {
+          correctedFrom = toTitleCase(candidate);
+        }
         working = working.replace(inLocMatch[0], ' ');
       }
     }
   }
 
-  // 4. Extract property name ("called X" / "named X" or remaining non-filler tokens)
+  // 4. Extract property name
   let property: string | undefined;
   const calledMatch = cleaned.match(
     /\b(?:called|named)\s+([a-z0-9\s'&-]+?)(?=\s+(?:in|at|near|for|sometime|during|on)\b|$)/i
@@ -293,12 +421,21 @@ export function parseQueryLocally(rawQuery: string): ParsedQuery {
       .filter((t) => t.length > 1 && !FILLER_WORDS.has(t.toLowerCase()));
 
     if (remainingTokens.length > 0) {
-      const candidate = toTitleCase(remainingTokens.join(' '));
-      // If user typed just a bare city/country name like "Shimla" or "Zurich", treat single/short unknown phrase as destination when destination is unset
-      if (!destination && remainingTokens.length <= 2 && !/\b(hotel|resort|inn|palace|taj|marriott|hilton|hyatt|oberoi|itc|radisson|leela|novotel|ibis|zostel)\b/i.test(cleaned)) {
-        destination = candidate;
+      const candidateRaw = remainingTokens.join(' ');
+      if (
+        !destination &&
+        remainingTokens.length <= 2 &&
+        !/\b(hotel|resort|inn|palace|taj|marriott|hilton|hyatt|oberoi|itc|radisson|leela|novotel|ibis|zostel)\b/i.test(
+          cleaned
+        )
+      ) {
+        const resolved = resolveDestinationTypo(candidateRaw);
+        destination = resolved.canonical;
+        if (resolved.wasCorrected) {
+          correctedFrom = toTitleCase(candidateRaw);
+        }
       } else {
-        property = candidate;
+        property = toTitleCase(candidateRaw);
       }
     }
   }
@@ -307,6 +444,7 @@ export function parseQueryLocally(rawQuery: string): ParsedQuery {
     rawQuery: cleaned,
     property,
     destination,
+    correctedFrom,
     nights,
     monthOrDates,
     source: 'local',
@@ -337,7 +475,7 @@ export async function parseSearchQuery(rawQuery: string): Promise<ParsedQuery> {
             {
               parts: [
                 {
-                  text: `Extract hotel search entities from this user query. Return ONLY valid JSON with optional keys: "property" (string), "destination" (string), "nights" (number), "monthOrDates" (string). Omit keys not mentioned. Query: "${trimmed}"`,
+                  text: `Extract hotel search entities from this user query (auto-correct spelling typos like "kerela" -> "Kerala"). Return ONLY valid JSON with optional keys: "property" (string), "destination" (string), "nights" (number), "monthOrDates" (string). Omit keys not mentioned. Query: "${trimmed}"`,
                 },
               ],
             },
@@ -361,10 +499,14 @@ export async function parseSearchQuery(rawQuery: string): Promise<ParsedQuery> {
     }
 
     const parsed = JSON.parse(text) as Partial<ParsedQuery>;
+    const resolvedDest = parsed.destination
+      ? resolveDestinationTypo(String(parsed.destination))
+      : null;
+
     return {
       rawQuery: trimmed,
       property: parsed.property ? String(parsed.property).trim() : undefined,
-      destination: parsed.destination ? String(parsed.destination).trim() : undefined,
+      destination: resolvedDest ? resolvedDest.canonical : undefined,
       nights:
         typeof parsed.nights === 'number' && parsed.nights > 0 ? parsed.nights : undefined,
       monthOrDates: parsed.monthOrDates ? String(parsed.monthOrDates).trim() : undefined,

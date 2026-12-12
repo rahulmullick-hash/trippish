@@ -49,83 +49,118 @@ export const ItineraryBoard: React.FC = memo(() => {
   };
 
   return (
-    <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 animate-fade-up">
-      {/* Left: Day-by-Day Timeline */}
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {/* Left: Day-by-Day Ordered Timeline */}
       <div className="lg:col-span-7 space-y-4">
         <div className="glass-surface rounded-3xl p-4 sm:p-5">
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <div>
-              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
-                <CalendarDays className="w-5 h-5 text-blue-600" />
-                Trip Itinerary
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-500">
-                Add trip dates and assign your shortlisted stays to each day.
-              </p>
-            </div>
+          <div className="mb-4">
+            <h1
+              id="main-heading"
+              tabIndex={-1}
+              className="text-lg sm:text-xl font-extrabold text-slate-950 flex items-center gap-2"
+            >
+              <CalendarDays className="w-5 h-5 text-blue-700" aria-hidden="true" />
+              <span>Trip Itinerary</span>
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-700">
+              Add trip dates and assign shortlisted stays to each day.
+            </p>
           </div>
 
-          {/* Add Day Form */}
-          <form onSubmit={handleAddDay} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-            <input
-              type="text"
-              value={newDateLabel}
-              onChange={(e) => setNewDateLabel(e.target.value)}
-              placeholder="Date (e.g. Dec 17)"
-              aria-label="New day date"
-              className="sm:col-span-4 min-h-[44px] px-3.5 rounded-xl bg-white/85 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-            />
-            <input
-              type="text"
-              value={newDayTitle}
-              onChange={(e) => setNewDayTitle(e.target.value)}
-              placeholder="Day plan (e.g. Beach & Snorkel)"
-              aria-label="New day title"
-              className="sm:col-span-5 min-h-[44px] px-3.5 rounded-xl bg-white/85 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-            />
-            <button
-              type="submit"
-              className="sm:col-span-3 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.97] text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-all"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Day</span>
-            </button>
+          {/* Add Day Form with Explicit Labels */}
+          <form onSubmit={handleAddDay} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div className="sm:col-span-4">
+              <label htmlFor="new-day-date" className="block text-xs font-bold text-slate-800 mb-1">
+                Date label
+              </label>
+              <input
+                id="new-day-date"
+                type="text"
+                value={newDateLabel}
+                onChange={(e) => setNewDateLabel(e.target.value)}
+                placeholder="e.g. Dec 17"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 placeholder:text-slate-500"
+              />
+            </div>
+
+            <div className="sm:col-span-5">
+              <label htmlFor="new-day-plan" className="block text-xs font-bold text-slate-800 mb-1">
+                Day plan
+              </label>
+              <input
+                id="new-day-plan"
+                type="text"
+                value={newDayTitle}
+                onChange={(e) => setNewDayTitle(e.target.value)}
+                placeholder="e.g. Backwater Cruise"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 placeholder:text-slate-500"
+              />
+            </div>
+
+            <div className="sm:col-span-3 flex items-end">
+              <button
+                type="submit"
+                className="w-full min-h-[44px] px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>Add Day</span>
+              </button>
+            </div>
           </form>
         </div>
 
-        {/* Day Cards */}
-        <div className="space-y-3">
+        {/* Ordered List of Itinerary Days */}
+        <ol role="list" className="space-y-3">
           {itineraryDays.map((day) => {
             const assignedProperty = allKnown.find((p) => p.id === day.propertyId);
+            const dateInputId = `day-date-${day.id}`;
+            const titleInputId = `day-title-${day.id}`;
+            const staySelectId = `day-stay-${day.id}`;
 
             return (
-              <div
+              <li
                 key={day.id}
-                className="glass-surface rounded-3xl p-4 sm:p-5 space-y-3 transition-all duration-200"
+                className="glass-surface rounded-3xl p-4 sm:p-5 space-y-3"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 flex-1 min-w-0">
-                    <div className="w-11 h-11 rounded-2xl bg-blue-600 text-white font-extrabold text-sm flex flex-col items-center justify-center shrink-0 shadow-sm shadow-blue-600/20">
-                      <span className="text-[9px] uppercase opacity-80 leading-none">Day</span>
-                      <span>{day.dayNumber}</span>
+                    <div
+                      aria-hidden="true"
+                      className="w-11 h-11 rounded-2xl bg-blue-700 text-white font-extrabold text-sm flex flex-col items-center justify-center shrink-0 shadow-sm"
+                    >
+                      <span className="text-xs leading-none">D{day.dayNumber}</span>
                     </div>
+
                     <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={day.dateLabel}
-                        onChange={(e) =>
-                          updateItineraryDay(day.id, { dateLabel: e.target.value })
-                        }
-                        aria-label={`Day ${day.dayNumber} date`}
-                        className="min-h-[38px] px-2.5 rounded-lg bg-white/70 border border-slate-200/80 text-xs font-bold text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                      />
-                      <input
-                        type="text"
-                        value={day.title}
-                        onChange={(e) => updateItineraryDay(day.id, { title: e.target.value })}
-                        aria-label={`Day ${day.dayNumber} title`}
-                        className="min-h-[38px] px-2.5 rounded-lg bg-white/70 border border-slate-200/80 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                      />
+                      <div>
+                        <label htmlFor={dateInputId} className="visually-hidden">
+                          Day {day.dayNumber} date
+                        </label>
+                        <input
+                          id={dateInputId}
+                          type="text"
+                          value={day.dateLabel}
+                          onChange={(e) =>
+                            updateItineraryDay(day.id, { dateLabel: e.target.value })
+                          }
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-white border border-slate-300 text-xs sm:text-sm font-bold text-blue-800"
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor={titleInputId} className="visually-hidden">
+                          Day {day.dayNumber} plan title
+                        </label>
+                        <input
+                          id={titleInputId}
+                          type="text"
+                          value={day.title}
+                          onChange={(e) =>
+                            updateItineraryDay(day.id, { title: e.target.value })
+                          }
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-white border border-slate-300 text-sm font-bold text-slate-900"
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -134,26 +169,29 @@ export const ItineraryBoard: React.FC = memo(() => {
                       type="button"
                       onClick={() => removeItineraryDay(day.id)}
                       aria-label={`Remove Day ${day.dayNumber}`}
-                      className="min-w-[44px] min-h-[44px] rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors shrink-0"
+                      className="min-w-[44px] min-h-[44px] rounded-xl text-slate-600 hover:text-rose-700 hover:bg-rose-50 flex items-center justify-center transition-colors shrink-0"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
                   )}
                 </div>
 
                 {/* Stay Assignment */}
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-slate-200/70">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 shrink-0">
-                    <Building2 className="w-4 h-4 text-blue-600" />
-                    <span>Stay:</span>
-                  </div>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-slate-300">
+                  <label
+                    htmlFor={staySelectId}
+                    className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-800 shrink-0"
+                  >
+                    <Building2 className="w-4 h-4 text-blue-700" aria-hidden="true" />
+                    <span>Assigned Stay:</span>
+                  </label>
                   <select
-                    aria-label={`Assign stay for Day ${day.dayNumber}`}
+                    id={staySelectId}
                     value={day.propertyId || ''}
                     onChange={(e) =>
                       assignPropertyToDay(day.id, e.target.value ? e.target.value : undefined)
                     }
-                    className="min-h-[44px] flex-1 px-3 rounded-xl bg-white/85 border border-slate-200 text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                    className="min-h-[44px] flex-1 px-3 rounded-xl bg-white border border-slate-300 text-xs sm:text-sm font-semibold text-slate-900"
                   >
                     <option value="">No stay assigned yet</option>
                     {assignableProperties.map((prop) => (
@@ -165,96 +203,114 @@ export const ItineraryBoard: React.FC = memo(() => {
                 </div>
 
                 {assignedProperty && (
-                  <div className="rounded-2xl bg-blue-600/8 border border-blue-500/20 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-blue-800 truncate">
-                      Booked/Planned: {assignedProperty.name}
+                  <div className="rounded-2xl bg-blue-50 border border-blue-300 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm">
+                    <span className="font-bold text-blue-900">
+                      Planned: {assignedProperty.name}
                     </span>
-                    <span className="font-bold text-blue-700 shrink-0">
+                    <span className="font-extrabold text-blue-800 shrink-0">
                       from {formatPrice(assignedProperty.basePricePerNight, currency)}/nt
                     </span>
                   </div>
                 )}
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ol>
       </div>
 
       {/* Right: Group Discussion Panel */}
-      <div className="lg:col-span-5">
+      <aside aria-label="Group discussion" className="lg:col-span-5">
         <div className="glass-surface rounded-3xl p-4 sm:p-5 space-y-4 sticky top-36">
           <div>
-            <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-              <MessageSquare className="w-5 h-5 text-blue-600" />
-              Group Discussion
+            <h2 className="text-lg font-extrabold text-slate-950 flex items-center gap-2">
+              <MessageSquare className="w-5 h-5 text-blue-700" aria-hidden="true" />
+              <span>Group Discussion</span>
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Drop quick notes for the group—saved automatically.
+            <p className="text-xs sm:text-sm text-slate-700 mt-0.5">
+              Drop quick notes for the group—synced live across room members.
             </p>
           </div>
 
-          <form onSubmit={handleAddNote} className="space-y-2">
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={noteAuthor}
-                onChange={(e) => setNoteAuthor(e.target.value)}
-                placeholder="Display name"
-                aria-label="Display name"
-                className="w-28 min-h-[44px] px-3 rounded-xl bg-white/85 border border-slate-200 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-              />
-              <input
-                type="text"
-                value={noteText}
-                onChange={(e) => setNoteText(e.target.value)}
-                placeholder="Add a note for the group..."
-                aria-label="Group note"
-                className="flex-1 min-h-[44px] px-3 rounded-xl bg-white/85 border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-              />
-              <button
-                type="submit"
-                aria-label="Post group note"
-                className="min-w-[44px] min-h-[44px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white flex items-center justify-center shadow-sm transition-all"
-              >
-                <Send className="w-4 h-4" />
-              </button>
+          <form onSubmit={handleAddNote} className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div className="sm:col-span-4">
+                <label htmlFor="note-author-input" className="block text-xs font-bold text-slate-800 mb-1">
+                  Display name
+                </label>
+                <input
+                  id="note-author-input"
+                  type="text"
+                  autoComplete="nickname"
+                  value={noteAuthor}
+                  onChange={(e) => setNoteAuthor(e.target.value)}
+                  placeholder="Traveler"
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-xs sm:text-sm font-semibold text-slate-900"
+                />
+              </div>
+
+              <div className="sm:col-span-8">
+                <label htmlFor="note-message-input" className="block text-xs font-bold text-slate-800 mb-1">
+                  Note for the group
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="note-message-input"
+                    type="text"
+                    required
+                    value={noteText}
+                    onChange={(e) => setNoteText(e.target.value)}
+                    placeholder="Share flight or stay thoughts..."
+                    className="flex-1 min-h-[44px] px-3 rounded-xl bg-white border border-slate-300 text-xs sm:text-sm text-slate-900 placeholder:text-slate-500"
+                  />
+                  <button
+                    type="submit"
+                    aria-label="Send group note"
+                    className="min-w-[44px] min-h-[44px] px-3.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white flex items-center justify-center shadow-sm transition-colors"
+                  >
+                    <Send className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
             </div>
           </form>
 
-          <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+          <ul role="list" className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
             {groupNotes.map((note) => (
-              <div
+              <li
                 key={note.id}
-                className="rounded-2xl bg-white/80 border border-slate-200/80 p-3 flex items-start gap-3"
+                className="rounded-2xl bg-white border border-slate-300 p-3.5 flex items-start gap-3"
               >
                 <div
-                  className={`w-8 h-8 rounded-full ${note.avatarColor} text-white text-xs font-bold flex items-center justify-center shrink-0`}
+                  aria-hidden="true"
+                  className={`w-8 h-8 rounded-full ${note.avatarColor} text-white text-xs font-extrabold flex items-center justify-center shrink-0`}
                 >
                   {note.author.slice(0, 1).toUpperCase()}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-900">{note.author}</span>
-                    <span className="text-[10px] text-slate-400">{note.timestamp}</span>
+                    <span className="text-xs sm:text-sm font-extrabold text-slate-950">
+                      {note.author}
+                    </span>
+                    <span className="text-xs text-slate-600">{note.timestamp}</span>
                   </div>
-                  <p className="text-xs sm:text-[13px] text-slate-700 mt-0.5 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-slate-800 mt-1 leading-relaxed max-w-[60ch]">
                     {note.text}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => deleteGroupNote(note.id)}
-                  aria-label="Delete note"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 transition-colors"
+                  aria-label={`Delete note from ${note.author}`}
+                  className="min-w-[36px] min-h-[36px] rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-50 flex items-center justify-center transition-colors"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
                 </button>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
-      </div>
-    </section>
+      </aside>
+    </div>
   );
 });
 

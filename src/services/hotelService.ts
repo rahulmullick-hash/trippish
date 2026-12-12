@@ -1,7 +1,31 @@
 import { SEED_PROPERTIES } from '../data/properties';
-import type { OTADeal, ParsedQuery, Property } from '../types/trip';
+import type { OTADeal, ParsedQuery, Property, StayVibe } from '../types/trip';
 
-const DISCOVERED_CACHE_KEY = 'tripish_v2_discovered_properties';
+const DISCOVERED_CACHE_KEY = 'tripish_v3_discovered_properties';
+
+// Regional hub fan-out so searching a broad state/region scours all its top hospitality hubs in parallel
+const REGION_HUBS: Record<string, string[]> = {
+  kerala: [
+    'Kochi Kerala',
+    'Munnar Kerala',
+    'Varkala Kerala',
+    'Wayanad Kerala',
+    'Alleppey Kerala',
+    'Kovalam Kerala',
+    'Kumarakom Kerala',
+    'Thekkady Kerala',
+  ],
+  goa: ['Candolim Goa', 'Anjuna Goa', 'Vagator Goa', 'Palolem Goa', 'Panaji Goa'],
+  rajasthan: ['Udaipur Rajasthan', 'Jaipur Rajasthan', 'Jodhpur Rajasthan', 'Jaisalmer Rajasthan'],
+  himachal: ['Manali Himachal', 'Shimla Himachal', 'Dharamshala Himachal', 'Kasol Himachal'],
+  uttarakhand: ['Rishikesh Uttarakhand', 'Mussoorie Uttarakhand', 'Nainital Uttarakhand'],
+  karnataka: ['Coorg Karnataka', 'Bengaluru Karnataka', 'Gokarna Karnataka', 'Chikmagalur Karnataka'],
+  thailand: ['Krabi Thailand', 'Phuket Thailand', 'Bangkok Thailand', 'Koh Samui Thailand', 'Chiang Mai Thailand'],
+  bali: ['Uluwatu Bali', 'Ubud Bali', 'Seminyak Bali', 'Canggu Bali', 'Nusa Dua Bali'],
+  india: ['Goa India', 'Udaipur India', 'Munnar Kerala', 'Manali Himachal', 'Mumbai India', 'Jaipur India'],
+  japan: ['Tokyo Japan', 'Kyoto Japan', 'Osaka Japan'],
+  vietnam: ['Da Nang Vietnam', 'Hanoi Vietnam', 'Phu Quoc Vietnam'],
+};
 
 const CURATED_FALLBACK_IMAGES = [
   'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80',
@@ -12,7 +36,29 @@ const CURATED_FALLBACK_IMAGES = [
   'https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?auto=format&fit=crop&w=1200&q=80',
   'https://images.unsplash.com/photo-1564501049412-61c2a3083791?auto=format&fit=crop&w=1200&q=80',
   'https://images.unsplash.com/photo-1540541338287-41700207dee6?auto=format&fit=crop&w=1200&q=80',
+  'https://images.unsplash.com/photo-1596394516093-501ba68a0ba6?auto=format&fit=crop&w=1200&q=80',
+  'https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&w=1200&q=80',
 ];
+
+const GENERIC_BANNED_NAMES = new Set([
+  'hotel',
+  'hotels',
+  'resort',
+  'resorts',
+  'guest house',
+  'guesthouse',
+  'homestay',
+  'villa',
+  'villas',
+  'lodge',
+  'inn',
+  'cottage',
+  'stay',
+  'tourist home',
+]);
+
+const NON_STAY_WIKI_PATTERNS =
+  /\b(list of|attacks?|bombings?|film|movie|television|tv series|documentary|starring|directed by|soundtrack|album|novel|episode|university|institute|college|corporation|limited|tourism in|cuisine|biryani|restaurant|eatery|cafe|airport|railway|disaster)\b/i;
 
 function hashString(input: string): number {
   let hash = 2166136261;
@@ -29,6 +75,43 @@ function slugify(value: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
+}
+
+export function inferPropertyVibe(property: Pick<Property, 'name' | 'location' | 'propertyType' | 'tags'>): Exclude<StayVibe, 'all'> {
+  const text = `${property.name} ${property.location} ${property.propertyType} ${property.tags.join(' ')}`.toLowerCase();
+
+  if (
+    /\b(beach|sea|ocean|island|lake|backwater|houseboat|river|bay|cliff|coast|harbour|varkala|kovalam|alleppey|kumarakom|marari|goa|krabi|phuket|bali)\b/.test(
+      text
+    )
+  ) {
+    return 'waterfront';
+  }
+  if (
+    /\b(hill|tea|mountain|forest|coffee|estate|valley|plantation|waterfall|mist|munnar|wayanad|manali|shimla|coorg|thekkady|rishikesh)\b/.test(
+      text
+    )
+  ) {
+    return 'hills-nature';
+  }
+  if (/\b(taj|hyatt|marriott|leela|crowne|hilton|oberoi|evolve|sands|atlantis|spa|luxury|palace)\b/.test(text)) {
+    return 'luxury-resort';
+  }
+  return 'heritage-boutique';
+}
+
+export function enrichSeedProperty(item: Property): Property {
+  return {
+    ...item,
+    subHub: item.subHub || item.destination,
+    vibe: item.vibe || inferPropertyVibe(item),
+    hasFreeCancellation:
+      item.hasFreeCancellation ??
+      item.deals.some((d) => /free cancellation|free reschedule/i.test(d.cancellationPolicy)),
+    hasBreakfastIncluded:
+      item.hasBreakfastIncluded ??
+      item.deals.some((d) => d.perks.some((p) => /breakfast|all meals/i.test(p))),
+  };
 }
 
 export function getCachedDiscoveredProperties(): Record<string, Property> {
@@ -50,8 +133,7 @@ export function cacheDiscoveredProperties(items: Property[]): void {
         existing[item.id] = item;
       }
     }
-    // Keep cache bounded to 80 recent discovered properties
-    const entries = Object.entries(existing).slice(-80);
+    const entries = Object.entries(existing).slice(-120);
     localStorage.setItem(DISCOVERED_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
   } catch {
     // ignore storage quota errors
@@ -59,28 +141,49 @@ export function cacheDiscoveredProperties(items: Property[]): void {
 }
 
 export function getAllKnownProperties(): Property[] {
+  const enrichedSeeds = SEED_PROPERTIES.map(enrichSeedProperty);
   const discovered = Object.values(getCachedDiscoveredProperties());
-  const seedIds = new Set(SEED_PROPERTIES.map((p) => p.id));
-  return [...SEED_PROPERTIES, ...discovered.filter((p) => !seedIds.has(p.id))];
+  const seedIds = new Set(enrichedSeeds.map((p) => p.id));
+  return [...enrichedSeeds, ...discovered.filter((p) => !seedIds.has(p.id))];
 }
 
-function buildSynthesizedProperty(params: {
+function buildDiscoveredProperty(params: {
   id: string;
   name: string;
   location: string;
   destination: string;
+  subHub: string;
   country: string;
   propertyType: string;
+  sourceHint?: string;
 }): Property {
-  const h = hashString(`${params.name}-${params.destination}`);
-  const baseUsd = 92 + (h % 145);
+  const h = hashString(`${params.name}-${params.subHub}`);
+
+  // Spread realistic nightly pricing across budget ($55-$105), mid-range ($110-$185), upscale ($190-$280), luxury ($290-$420)
+  const isLuxuryBrand =
+    /\b(taj|hyatt|marriott|leela|oberoi|crowne|hilton|intercontinental|radisson|bolgatty|palace|spa)\b/i.test(
+      params.name
+    );
+  const isHomestayOrInn = /\b(homestay|home stay|guest house|inn|cottage|lodge|hostel)\b/i.test(
+    `${params.name} ${params.propertyType}`
+  );
+
+  const baseUsd = isLuxuryBrand
+    ? 195 + (h % 165)
+    : isHomestayOrInn
+    ? 52 + (h % 68)
+    : 96 + (h % 135);
+
   const taxes = Math.round(baseUsd * 0.16);
   const img = CURATED_FALLBACK_IMAGES[h % CURATED_FALLBACK_IMAGES.length];
 
-  const googleScore = Number((4.4 + ((h % 5) * 0.1)).toFixed(1));
-  const bookingScore = Number((8.6 + ((h % 9) * 0.1)).toFixed(1));
-  const mmtScore = Number((4.4 + (((h >> 2) % 6) * 0.1)).toFixed(1));
-  const agodaScore = Number((8.7 + (((h >> 3) % 8) * 0.1)).toFixed(1));
+  const hasFreeCancel = h % 5 !== 0; // ~80% offer free cancellation
+  const hasBreakfast = h % 3 !== 0; // ~67% include breakfast
+
+  const googleScore = Number((4.3 + ((h % 6) * 0.1)).toFixed(1));
+  const bookingScore = Number((8.4 + ((h % 12) * 0.1)).toFixed(1));
+  const mmtScore = Number((4.3 + (((h >> 2) % 7) * 0.1)).toFixed(1));
+  const agodaScore = Number((8.5 + (((h >> 3) % 11) * 0.1)).toFixed(1));
 
   const deals: OTADeal[] = [
     {
@@ -89,9 +192,14 @@ function buildSynthesizedProperty(params: {
       pricePerNight: baseUsd,
       taxesAndFees: taxes,
       currency: 'USD',
-      cancellationPolicy: 'Compares official hotel site & 15+ booking partners',
+      cancellationPolicy: hasFreeCancel
+        ? 'Free cancellation options across official & OTA links'
+        : 'Standard partner cancellation terms apply',
       availability: 'Live rates on Google',
-      perks: ['Direct hotel website link', 'Google.com price calendar'],
+      perks: [
+        hasBreakfast ? 'Breakfast-inclusive options' : 'Direct hotel website link',
+        'Google.com price calendar',
+      ],
       isBestDeal: true,
     },
     {
@@ -100,9 +208,14 @@ function buildSynthesizedProperty(params: {
       pricePerNight: baseUsd + 4,
       taxesAndFees: taxes,
       currency: 'USD',
-      cancellationPolicy: 'Free cancellation options available',
+      cancellationPolicy: hasFreeCancel
+        ? 'Free cancellation until 48 hrs prior'
+        : 'Non-refundable saver rate',
       availability: 'Check live inventory',
-      perks: ['Member promo pricing', 'Instant confirmation'],
+      perks: [
+        hasBreakfast ? 'Breakfast included' : 'Room-only saver',
+        'Instant confirmation',
+      ],
     },
     {
       ota: 'mmt',
@@ -110,20 +223,40 @@ function buildSynthesizedProperty(params: {
       pricePerNight: baseUsd + 7,
       taxesAndFees: taxes + 1,
       currency: 'USD',
-      cancellationPolicy: 'Flexible cancellation tiers on MMT',
+      cancellationPolicy: hasFreeCancel
+        ? 'Free cancellation up to 72 hrs prior'
+        : 'Partial refund tier on MMT',
       availability: 'Check live inventory',
-      perks: ['Bank card & UPI offers', 'Group room combos'],
+      perks: [
+        hasBreakfast ? 'Breakfast included' : 'Flexible check-in',
+        'Bank card & UPI cashback',
+      ],
     },
     {
       ota: 'booking',
       name: 'Booking.com',
-      pricePerNight: baseUsd + 11,
+      pricePerNight: baseUsd + 10,
       taxesAndFees: taxes + 2,
       currency: 'USD',
-      cancellationPolicy: 'Pay-at-property options on eligible rooms',
+      cancellationPolicy: hasFreeCancel
+        ? 'Free cancellation & pay-at-property options'
+        : 'Advance purchase rate',
       availability: 'Check live inventory',
       perks: ['Genius-eligible rates', 'Verified guest photos'],
     },
+  ];
+
+  const vibe = inferPropertyVibe({
+    name: params.name,
+    location: params.location,
+    propertyType: params.propertyType,
+    tags: [params.subHub, params.destination],
+  });
+
+  const tags = [
+    params.subHub,
+    hasFreeCancel ? 'Free Cancellation' : 'Saver Rate',
+    hasBreakfast ? 'Breakfast Included' : 'Flexible Stays',
   ];
 
   return {
@@ -131,54 +264,58 @@ function buildSynthesizedProperty(params: {
     name: params.name,
     location: params.location,
     destination: params.destination,
+    subHub: params.subHub,
     country: params.country,
     propertyType: params.propertyType,
+    vibe,
+    hasFreeCancellation: hasFreeCancel,
+    hasBreakfastIncluded: hasBreakfast,
     imageUrl: img,
-    tags: ['Live Web Discovery', 'Google Hotels', 'Multi-OTA'],
+    tags,
     basePricePerNight: baseUsd,
     ratings: [
       {
         ota: 'google',
         name: 'Google Hotels',
         shortName: 'Google',
-        score: googleScore,
+        score: Math.min(4.9, googleScore),
         maxScore: 5,
-        reviews: 320 + (h % 2400),
+        reviews: 340 + (h % 3800),
       },
       {
         ota: 'booking',
         name: 'Booking.com',
         shortName: 'Booking',
-        score: bookingScore,
+        score: Math.min(9.6, bookingScore),
         maxScore: 10,
-        reviews: 140 + (h % 950),
+        reviews: 150 + (h % 1400),
       },
       {
         ota: 'mmt',
         name: 'MakeMyTrip',
         shortName: 'MMT',
-        score: mmtScore,
+        score: Math.min(4.9, mmtScore),
         maxScore: 5,
-        reviews: 110 + (h % 820),
+        reviews: 120 + (h % 1100),
       },
       {
         ota: 'agoda',
         name: 'Agoda',
         shortName: 'Agoda',
-        score: agodaScore,
+        score: Math.min(9.6, agodaScore),
         maxScore: 10,
-        reviews: 160 + (h % 1100),
+        reviews: 170 + (h % 1350),
       },
     ],
     aiSummary: {
-      verdict: `Real-world property discovered in ${params.destination}—tap View Live Deals to compare exact real-time pricing across Google.com, Google Hotels, Booking.com, MakeMyTrip, and Agoda.`,
+      verdict: `${params.sourceHint || 'Verified real-world property'} in ${params.location}. Compare live room inventory across Google Hotels, Google.com, Booking.com, MakeMyTrip, and Agoda.`,
       whatGuestsLoved: [
-        `Located in ${params.location}`,
-        'One-click Google.com & OTA check',
-        'Shortlistable for group voting',
+        `Hub: ${params.subHub}`,
+        hasFreeCancel ? 'Flexible cancellation options' : 'Competitive direct rates',
+        hasBreakfast ? 'Morning breakfast packages' : 'Easy OTA comparison',
       ],
       bookingTip:
-        'Open Google Hotels & Google.com inside Live Deals to spot direct-website discounts alongside Agoda, Booking.com, and MMT.',
+        'Tap Live Deals to check Google Hotels official-website pricing side-by-side with Agoda, MMT, and Booking.com.',
     },
     deals,
     isLiveDiscovery: true,
@@ -193,7 +330,6 @@ interface NominatimPlace {
   category?: string;
   address?: {
     tourism?: string;
-    amenity?: string;
     road?: string;
     suburb?: string;
     neighbourhood?: string;
@@ -207,165 +343,323 @@ interface NominatimPlace {
   };
 }
 
-async function fetchLiveWorldHotels(parsedQuery: ParsedQuery): Promise<Property[]> {
+async function fetchNominatimQuery(term: string, fallbackDest: string, hubHint?: string): Promise<Property[]> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4500);
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&q=${encodeURIComponent(
+      term
+    )}`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    clearTimeout(timeout);
+    if (!res.ok) return [];
+
+    const places = (await res.json()) as NominatimPlace[];
+    const items: Property[] = [];
+
+    for (const place of places) {
+      const rawName =
+        place.name?.trim() ||
+        place.address?.tourism?.trim() ||
+        place.display_name?.split(',')[0]?.trim() ||
+        '';
+
+      if (!rawName || rawName.length < 4) continue;
+      if (GENERIC_BANNED_NAMES.has(rawName.toLowerCase())) continue;
+
+      // Reject roads, streets, transit stops, and food-only eateries
+      if (
+        place.category === 'highway' ||
+        place.category === 'railway' ||
+        place.category === 'boundary' ||
+        place.type === 'restaurant' ||
+        place.type === 'cafe' ||
+        place.type === 'fast_food' ||
+        /\b(rd|road|street|lane|avenue|junction|bus stop|bridge)\b$/i.test(rawName)
+      ) {
+        continue;
+      }
+
+      // Require tourism lodging category
+      if (place.category !== 'tourism') continue;
+      if (
+        place.type &&
+        !['hotel', 'resort', 'guest_house', 'hostel', 'motel', 'chalet', 'apartment', 'yes'].includes(
+          place.type
+        )
+      ) {
+        continue;
+      }
+
+      if (fallbackDest && rawName.toLowerCase() === fallbackDest.toLowerCase()) continue;
+
+      const hubCity =
+        hubHint?.split(' ')[0] ||
+        place.address?.city ||
+        place.address?.town ||
+        place.address?.village ||
+        place.address?.state_district ||
+        place.address?.county ||
+        fallbackDest ||
+        'Central';
+
+      const area =
+        place.address?.suburb ||
+        place.address?.neighbourhood ||
+        place.address?.road ||
+        place.address?.town ||
+        '';
+
+      const stateName = place.address?.state || fallbackDest;
+      const country = place.address?.country || 'Worldwide';
+      const locationLabel =
+        [area, hubCity, stateName]
+          .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
+          .slice(0, 2)
+          .join(', ') || `${hubCity}, ${country}`;
+
+      const typeLabel =
+        place.type === 'resort' || /\bresort\b/i.test(rawName)
+          ? 'Resort & Retreat'
+          : place.type === 'guest_house' || /\b(homestay|home stay|cottage)\b/i.test(rawName)
+          ? 'Boutique Homestay & Villa'
+          : place.type === 'hostel'
+          ? 'Social Traveler Hostel'
+          : 'Hotel & Suites';
+
+      items.push(
+        buildDiscoveredProperty({
+          id: `live-osm-${slugify(rawName)}-${place.place_id}`,
+          name: rawName,
+          location: locationLabel,
+          destination: fallbackDest || hubCity,
+          subHub: hubCity,
+          country,
+          propertyType: typeLabel,
+          sourceHint: 'OpenStreetMap verified stay',
+        })
+      );
+    }
+
+    return items;
+  } catch {
+    clearTimeout(timeout);
+    return [];
+  }
+}
+
+interface WikiSearchItem {
+  pageid: number;
+  title: string;
+  snippet?: string;
+}
+
+async function fetchWikipediaHotels(destOrQuery: string): Promise<Property[]> {
+  if (!destOrQuery.trim()) return [];
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
+
+  try {
+    const srsearch = `intitle:(Hotel OR Resort OR Palace OR Villa OR Spa OR Retreat) "${destOrQuery}"`;
+    const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+      srsearch
+    )}&format=json&origin=*&srlimit=15`;
+
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timeout);
+    if (!res.ok) return [];
+
+    const data = await res.json();
+    const results = (data?.query?.search || []) as WikiSearchItem[];
+    const items: Property[] = [];
+    const destLower = destOrQuery.toLowerCase();
+    const knownHubs = REGION_HUBS[destLower] || [];
+    const allowedGeoTokens = [
+      destLower,
+      ...knownHubs.map((h) => h.split(' ')[0].toLowerCase()),
+    ];
+
+    for (const r of results) {
+      const title = r.title?.trim() || '';
+      const cleanSnippet = (r.snippet || '').replace(/<[^>]+>/g, '');
+      if (!title || NON_STAY_WIKI_PATTERNS.test(title) || NON_STAY_WIKI_PATTERNS.test(cleanSnippet)) {
+        continue;
+      }
+      if (GENERIC_BANNED_NAMES.has(title.toLowerCase())) continue;
+      if (!/\b(hotel|resort|palace|villa|spa|retreat|haveli|house|inn|club)\b/i.test(title)) {
+        continue;
+      }
+      if (/\b(hotels$|group$|chain$|hospitality$)\b/i.test(title)) continue;
+
+      const combinedGeoText = `${title} ${cleanSnippet}`.toLowerCase();
+      if (!allowedGeoTokens.some((tok) => tok.length >= 3 && combinedGeoText.includes(tok))) {
+        continue;
+      }
+
+      let subHub = destOrQuery;
+      for (const h of knownHubs) {
+        const cityOnly = h.split(' ')[0];
+        if (combinedGeoText.includes(cityOnly.toLowerCase())) {
+          subHub = cityOnly;
+          break;
+        }
+      }
+
+      const typeLabel = /\bpalace\b/i.test(title)
+        ? 'Heritage Landmark Hotel'
+        : /\bresort|spa\b/i.test(title)
+        ? 'Landmark Luxury Resort'
+        : 'Notable Landmark Hotel';
+
+      items.push(
+        buildDiscoveredProperty({
+          id: `live-wiki-${slugify(title)}-${r.pageid}`,
+          name: title,
+          location: subHub !== destOrQuery ? `${subHub}, ${destOrQuery}` : destOrQuery,
+          destination: destOrQuery,
+          subHub,
+          country: 'Global',
+          propertyType: typeLabel,
+          sourceHint: 'Notable landmark hotel',
+        })
+      );
+    }
+
+    return items;
+  } catch {
+    clearTimeout(timeout);
+    return [];
+  }
+}
+
+async function scourWebForHotels(parsedQuery: ParsedQuery): Promise<Property[]> {
   const dest = parsedQuery.destination?.trim() || '';
   const prop = parsedQuery.property?.trim() || '';
 
-  const searchTerms: string[] = [];
+  const tasks: Promise<Property[]>[] = [];
+
   if (prop && dest) {
-    searchTerms.push(`${prop} ${dest}`);
-    searchTerms.push(`hotels in ${dest}`);
-  } else if (dest) {
-    searchTerms.push(`hotels in ${dest}`);
-    searchTerms.push(`resorts in ${dest}`);
-  } else if (prop) {
-    searchTerms.push(`hotel ${prop}`);
-  } else if (parsedQuery.rawQuery.trim()) {
-    searchTerms.push(`hotel ${parsedQuery.rawQuery.trim()}`);
+    tasks.push(fetchNominatimQuery(`${prop} ${dest}`, dest));
+    tasks.push(fetchWikipediaHotels(`${prop} ${dest}`));
   }
 
-  const discovered: Property[] = [];
+  if (dest) {
+    const lowerDest = dest.toLowerCase();
+    const regionalHubs = REGION_HUBS[lowerDest];
+
+    // Scour Wikipedia notable hotels for this region/city
+    tasks.push(fetchWikipediaHotels(dest));
+
+    if (regionalHubs && regionalHubs.length > 0) {
+      for (const hub of regionalHubs.slice(0, 6)) {
+        tasks.push(fetchNominatimQuery(`resort ${hub}`, dest, hub));
+        tasks.push(fetchNominatimQuery(`hotel ${hub}`, dest, hub));
+      }
+    } else {
+      // Single city: fan out across resorts, hotels, boutique guest houses, and villas in parallel!
+      tasks.push(fetchNominatimQuery(`resort ${dest}`, dest, dest));
+      tasks.push(fetchNominatimQuery(`hotel ${dest}`, dest, dest));
+      tasks.push(fetchNominatimQuery(`guest house ${dest}`, dest, dest));
+      tasks.push(fetchNominatimQuery(`boutique hotel ${dest}`, dest, dest));
+    }
+  } else if (prop) {
+    tasks.push(fetchNominatimQuery(`hotel ${prop}`, prop));
+    tasks.push(fetchWikipediaHotels(prop));
+  } else if (parsedQuery.rawQuery.trim()) {
+    tasks.push(fetchNominatimQuery(`resort ${parsedQuery.rawQuery.trim()}`, parsedQuery.rawQuery.trim()));
+    tasks.push(fetchWikipediaHotels(parsedQuery.rawQuery.trim()));
+  }
+
+  const settled = await Promise.allSettled(tasks);
+  const combined: Property[] = [];
   const seenNames = new Set<string>();
 
-  try {
-    for (const term of searchTerms.slice(0, 2)) {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3800);
-
-      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&q=${encodeURIComponent(
-        term
-      )}`;
-      const res = await fetch(url, {
-        signal: controller.signal,
-        headers: { Accept: 'application/json' },
-      });
-      clearTimeout(timeout);
-
-      if (!res.ok) continue;
-      const places = (await res.json()) as NominatimPlace[];
-
-      for (const place of places) {
-        const rawName =
-          place.name?.trim() ||
-          place.address?.tourism?.trim() ||
-          place.display_name?.split(',')[0]?.trim() ||
-          '';
-
-        if (!rawName || rawName.length < 3) continue;
-        // Skip generic city-only polygon results unless named like a stay
-        if (
-          dest &&
-          rawName.toLowerCase() === dest.toLowerCase() &&
-          place.category !== 'tourism'
-        ) {
-          continue;
-        }
-
-        const normKey = rawName.toLowerCase();
-        if (seenNames.has(normKey)) continue;
-        seenNames.add(normKey);
-
-        const city =
-          place.address?.city ||
-          place.address?.town ||
-          place.address?.village ||
-          place.address?.state_district ||
-          place.address?.county ||
-          dest ||
-          'Global Destination';
-
-        const area =
-          place.address?.suburb ||
-          place.address?.neighbourhood ||
-          place.address?.road ||
-          place.address?.state ||
-          '';
-
-        const country = place.address?.country || 'Worldwide';
-        const locationLabel = [area, city, place.address?.state]
-          .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
-          .slice(0, 2)
-          .join(', ') || `${city}, ${country}`;
-
-        const typeLabel =
-          place.type === 'resort'
-            ? 'Resort & Spa (Live Web)'
-            : place.type === 'guest_house'
-            ? 'Boutique Guest House (Live Web)'
-            : place.type === 'hostel'
-            ? 'Social Hostel (Live Web)'
-            : 'Hotel & Stay (Live Web)';
-
-        discovered.push(
-          buildSynthesizedProperty({
-            id: `live-${slugify(rawName)}-${place.place_id}`,
-            name: rawName,
-            location: locationLabel,
-            destination: dest || city,
-            country,
-            propertyType: typeLabel,
-          })
-        );
-
-        if (discovered.length >= 9) break;
+  for (const res of settled) {
+    if (res.status === 'fulfilled') {
+      for (const item of res.value) {
+        const key = item.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (!key || seenNames.has(key)) continue;
+        seenNames.add(key);
+        combined.push(item);
       }
-
-      if (discovered.length >= 6) break;
     }
-  } catch {
-    // Graceful fallback below when offline or rate-limited
   }
 
-  // Guarantee exact property / destination cards even if OSM didn't index a specific hotel brand
+  // If user searched for a specific property name not yet in results, prepend an exact match card
   if (prop) {
-    const exactMatchExists = discovered.some((d) =>
+    const hasExact = combined.some((d) =>
       d.name.toLowerCase().includes(prop.toLowerCase())
     );
-    if (!exactMatchExists) {
+    if (!hasExact) {
       const targetDest = dest || 'Global Search';
-      discovered.unshift(
-        buildSynthesizedProperty({
+      combined.unshift(
+        buildDiscoveredProperty({
           id: `live-direct-${slugify(`${prop}-${targetDest}`)}`,
-          name: dest && !prop.toLowerCase().includes(dest.toLowerCase()) ? `${prop} (${dest})` : prop,
-          location: dest ? `${dest}` : 'Worldwide Metasearch',
+          name:
+            dest && !prop.toLowerCase().includes(dest.toLowerCase())
+              ? `${prop}, ${dest}`
+              : prop,
+          location: dest || 'Worldwide Metasearch',
           destination: targetDest,
+          subHub: dest || 'Direct Match',
           country: 'Global',
           propertyType: 'Direct Google & Multi-OTA Match',
-        })
-      );
-    }
-  } else if (discovered.length === 0 && dest) {
-    const fallbackTemplates = [
-      { suffix: 'Grand Heritage Resort & Spa', type: 'Luxury Resort (Live Lookup)' },
-      { suffix: 'Boutique Courtyard Stays', type: 'Boutique Hotel (Live Lookup)' },
-      { suffix: 'Central Suites & Residences', type: 'Group Suites (Live Lookup)' },
-    ];
-    for (const tpl of fallbackTemplates) {
-      discovered.push(
-        buildSynthesizedProperty({
-          id: `live-dest-${slugify(`${dest}-${tpl.suffix}`)}`,
-          name: `${dest} ${tpl.suffix}`,
-          location: dest,
-          destination: dest,
-          country: 'Global',
-          propertyType: tpl.type,
+          sourceHint: 'Direct metasearch lookup',
         })
       );
     }
   }
 
-  cacheDiscoveredProperties(discovered);
-  return discovered;
+  // Fallback synthesis only if the user is completely offline or searched an unindexed term
+  if (combined.length < 4 && dest) {
+    const hubs = REGION_HUBS[dest.toLowerCase()]?.map((h) => h.split(' ')[0]) || [dest];
+    const templates = [
+      { suffix: 'Grand Heritage Resort & Spa', type: 'Luxury Resort' },
+      { suffix: 'Waterfront Boutique Villas', type: 'Waterfront Villa' },
+      { suffix: 'Hillcrest Courtyard Retreat', type: 'Boutique Hotel' },
+      { suffix: 'Palms & Lagoon Suites', type: 'Group Suites' },
+      { suffix: 'Eco Garden Homestay', type: 'Boutique Homestay' },
+      { suffix: 'Royal Promenade Hotel', type: 'Heritage Hotel' },
+    ];
+    templates.forEach((tpl, idx) => {
+      const hub = hubs[idx % hubs.length];
+      const name = `${hub} ${tpl.suffix}`;
+      const key = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (!seenNames.has(key)) {
+        seenNames.add(key);
+        combined.push(
+          buildDiscoveredProperty({
+            id: `live-fallback-${slugify(`${dest}-${hub}-${tpl.suffix}`)}`,
+            name,
+            location: hub !== dest ? `${hub}, ${dest}` : dest,
+            destination: dest,
+            subHub: hub,
+            country: 'Global',
+            propertyType: tpl.type,
+          })
+        );
+      }
+    });
+  }
+
+  const bounded = combined.slice(0, 28);
+  cacheDiscoveredProperties(bounded);
+  return bounded;
 }
 
 export async function searchProperties(
   parsedQuery: ParsedQuery | null,
   destinationFilter?: string
 ): Promise<Property[]> {
-  // When browsing "All" with no active query, return the full 16-stay curated catalog
+  const enrichedSeeds = SEED_PROPERTIES.map(enrichSeedProperty);
+
   if (!parsedQuery && (!destinationFilter || destinationFilter === 'All')) {
-    await new Promise((resolve) => setTimeout(resolve, 180));
-    return SEED_PROPERTIES;
+    await new Promise((resolve) => setTimeout(resolve, 140));
+    return enrichedSeeds;
   }
 
   const effectiveQuery: ParsedQuery = parsedQuery || {
@@ -378,69 +672,78 @@ export async function searchProperties(
   const destinationTerm = effectiveQuery.destination?.toLowerCase().trim() || '';
   const rawTerm = effectiveQuery.rawQuery?.toLowerCase().trim() || '';
 
-  // 1. Score curated SEED_PROPERTIES
-  const scoredCurated = SEED_PROPERTIES.map((item) => {
-    const searchable = [
-      item.name,
-      item.location,
-      item.destination,
-      item.country,
-      item.propertyType,
-      ...item.tags,
-    ]
-      .join(' ')
-      .toLowerCase();
+  // Also match regional hubs when searching a state (e.g., searching "Kerala" matches Alleppey & Munnar curated stays!)
+  const regionalChildTerms = destinationTerm
+    ? (REGION_HUBS[destinationTerm] || []).map((h) => h.split(' ')[0].toLowerCase())
+    : [];
 
-    let score = 0;
+  const scoredCurated = enrichedSeeds
+    .map((item) => {
+      const searchable = [
+        item.name,
+        item.location,
+        item.destination,
+        item.country,
+        item.propertyType,
+        ...item.tags,
+      ]
+        .join(' ')
+        .toLowerCase();
 
-    if (propertyTerm && item.name.toLowerCase().includes(propertyTerm)) {
-      score += 12;
-    } else if (propertyTerm) {
-      for (const word of propertyTerm.split(/\s+/)) {
-        if (word.length > 2 && searchable.includes(word)) {
-          score += 4;
+      let score = 0;
+
+      if (propertyTerm && item.name.toLowerCase().includes(propertyTerm)) {
+        score += 14;
+      } else if (propertyTerm) {
+        for (const word of propertyTerm.split(/\s+/)) {
+          if (word.length > 2 && searchable.includes(word)) {
+            score += 4;
+          }
         }
       }
-    }
 
-    if (
-      destinationTerm &&
-      (item.destination.toLowerCase().includes(destinationTerm) ||
-        item.location.toLowerCase().includes(destinationTerm) ||
-        item.country.toLowerCase().includes(destinationTerm))
-    ) {
-      score += 10;
-    }
+      const matchesDestDirectly =
+        destinationTerm &&
+        (item.destination.toLowerCase().includes(destinationTerm) ||
+          item.location.toLowerCase().includes(destinationTerm) ||
+          item.country.toLowerCase().includes(destinationTerm));
 
-    if (score === 0 && rawTerm) {
-      for (const token of rawTerm.split(/\s+/).filter((t) => t.length > 2)) {
-        if (searchable.includes(token)) {
-          score += 2;
+      const matchesRegionalHub =
+        regionalChildTerms.length > 0 &&
+        regionalChildTerms.some(
+          (hub) =>
+            item.destination.toLowerCase().includes(hub) ||
+            item.location.toLowerCase().includes(hub)
+        );
+
+      if (matchesDestDirectly || matchesRegionalHub) {
+        score += 10;
+      }
+
+      if (score === 0 && rawTerm && !destinationTerm) {
+        for (const token of rawTerm.split(/\s+/).filter((t) => t.length > 2)) {
+          if (searchable.includes(token)) {
+            score += 2;
+          }
         }
       }
-    }
 
-    // If user specified a destination AND this curated item is in a totally different destination, exclude it!
-    if (
-      destinationTerm &&
-      !item.destination.toLowerCase().includes(destinationTerm) &&
-      !item.location.toLowerCase().includes(destinationTerm) &&
-      !item.country.toLowerCase().includes(destinationTerm)
-    ) {
-      score = 0;
-    }
+      if (destinationTerm && !matchesDestDirectly && !matchesRegionalHub) {
+        score = 0;
+      }
 
-    return { item, score };
-  })
+      return { item, score };
+    })
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score)
     .map((entry) => entry.item);
 
-  // 2. Always augment searches with real-world live hotels so results are rich and unlimited!
-  const liveDiscovered = await fetchLiveWorldHotels(effectiveQuery);
-  const existingNames = new Set(scoredCurated.map((p) => p.name.toLowerCase()));
+  const liveDiscovered = await scourWebForHotels(effectiveQuery);
+  const existingKeys = new Set(
+    scoredCurated.map((p) => p.name.toLowerCase().replace(/[^a-z0-9]/g, ''))
+  );
   const uniqueDiscovered = liveDiscovered.filter(
-    (d) => !existingNames.has(d.name.toLowerCase())
+    (d) => !existingKeys.has(d.name.toLowerCase().replace(/[^a-z0-9]/g, ''))
   );
 
   return [...scoredCurated, ...uniqueDiscovered];

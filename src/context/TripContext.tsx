@@ -15,7 +15,11 @@ import {
   subscribeToTripRoom,
   updateUrlWithRoomId,
 } from '../services/firebaseSync';
-import { getAllKnownProperties, searchProperties } from '../services/hotelService';
+import {
+  enrichSeedProperty,
+  getAllKnownProperties,
+  searchProperties,
+} from '../services/hotelService';
 import { parseSearchQuery } from '../services/searchParser';
 import type {
   CurrencyCode,
@@ -25,6 +29,7 @@ import type {
   ParsedQuery,
   Property,
   SortOption,
+  StayVibe,
   SyncStatus,
   TabId,
 } from '../types/trip';
@@ -40,7 +45,7 @@ const STORAGE_KEYS = {
 
 const DEFAULT_ITINERARY: ItineraryDay[] = [
   { id: 'day-1', dayNumber: 1, dateLabel: 'Dec 14', title: 'Arrival & Sunset Check-in' },
-  { id: 'day-2', dayNumber: 2, dateLabel: 'Dec 15', title: 'Island Hopping & Beach Club' },
+  { id: 'day-2', dayNumber: 2, dateLabel: 'Dec 15', title: 'Local Exploration & Dining' },
   { id: 'day-3', dayNumber: 3, dateLabel: 'Dec 16', title: 'Slow Morning & Farewell Dinner' },
 ];
 
@@ -48,15 +53,15 @@ const DEFAULT_NOTES: GroupNote[] = [
   {
     id: 'note-1',
     author: 'Planner',
-    avatarColor: 'bg-blue-600',
-    text: 'Compare sea-view room rates across Agoda and Booking.com before locking in dates.',
+    avatarColor: 'bg-blue-700',
+    text: 'Compare rates across Google Hotels, Agoda, and Booking.com before locking in dates.',
     timestamp: '2h ago',
   },
   {
     id: 'note-2',
     author: 'Co-Planner',
-    avatarColor: 'bg-emerald-600',
-    text: 'Check free cancellation windows for December peak dates.',
+    avatarColor: 'bg-emerald-700',
+    text: 'Check free cancellation windows for peak travel dates.',
     timestamp: '45m ago',
   },
 ];
@@ -79,7 +84,7 @@ function writeStorage<T>(key: string, value: T): void {
   }
 }
 
-function getNormalizedTenPointScore(property: Property): number {
+export function getNormalizedTenPointScore(property: Property): number {
   if (!property.ratings.length) return 0;
   const total = property.ratings.reduce((sum, r) => sum + (r.score / r.maxScore) * 10, 0);
   return total / property.ratings.length;
@@ -100,14 +105,29 @@ interface TripContextValue {
   properties: Property[];
   filteredProperties: Property[];
   selectedDestination: string;
-  setSelectedDestination: (dest: string) => void;
+  selectDestinationPill: (dest: string) => Promise<void>;
   maxPriceUsd: number;
   setMaxPriceUsd: (price: number) => void;
   minRating: MinRatingFilter;
   setMinRating: (rating: MinRatingFilter) => void;
   sortBy: SortOption;
   setSortBy: (sort: SortOption) => void;
+  // Guided Q&A Elimination state
+  selectedVibe: StayVibe;
+  setSelectedVibe: (vibe: StayVibe) => void;
+  requireFreeCancellation: boolean;
+  setRequireFreeCancellation: (val: boolean) => void;
+  requireBreakfast: boolean;
+  setRequireBreakfast: (val: boolean) => void;
+  eliminatedSubHubs: string[];
+  toggleEliminateSubHub: (hub: string) => void;
+  eliminatedPropertyIds: string[];
+  eliminateProperty: (propertyId: string, propertyName?: string) => void;
+  undoLastElimination: () => void;
+  restoreAllEliminated: () => void;
+  totalEliminatedCount: number;
   resetFilters: () => void;
+  statusAnnouncement: string;
   isLoading: boolean;
   selectedDealProperty: Property | null;
   setSelectedDealProperty: (property: Property | null) => void;
@@ -139,7 +159,7 @@ interface TripContextValue {
 const TripContext = createContext<TripContextValue | undefined>(undefined);
 
 export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [activeTab, setActiveTab] = useState<TabId>('explore');
+  const [activeTab, setActiveTabState] = useState<TabId>('explore');
   const [currency, setCurrencyState] = useState<CurrencyCode>(() =>
     readStorage<CurrencyCode>(STORAGE_KEYS.currency, 'INR')
   );
@@ -148,11 +168,22 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const [searchInput, setSearchInput] = useState('');
   const [parsedQuery, setParsedQuery] = useState<ParsedQuery | null>(null);
-  const [properties, setProperties] = useState<Property[]>(SEED_PROPERTIES);
+  const [properties, setProperties] = useState<Property[]>(() =>
+    SEED_PROPERTIES.map(enrichSeedProperty)
+  );
   const [selectedDestination, setSelectedDestination] = useState<string>('All');
   const [maxPriceUsd, setMaxPriceUsd] = useState<number>(0);
   const [minRating, setMinRating] = useState<MinRatingFilter>(0);
   const [sortBy, setSortBy] = useState<SortOption>('recommended');
+
+  // Q&A Elimination state
+  const [selectedVibe, setSelectedVibe] = useState<StayVibe>('all');
+  const [requireFreeCancellation, setRequireFreeCancellation] = useState(false);
+  const [requireBreakfast, setRequireBreakfast] = useState(false);
+  const [eliminatedSubHubs, setEliminatedSubHubs] = useState<string[]>([]);
+  const [eliminatedPropertyIds, setEliminatedPropertyIds] = useState<string[]>([]);
+  const [statusAnnouncement, setStatusAnnouncement] = useState('');
+
   const [isLoading, setIsLoading] = useState(false);
   const [selectedDealProperty, setSelectedDealProperty] = useState<Property | null>(null);
 
@@ -176,7 +207,16 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
     readStorage<GroupNote[]>(STORAGE_KEYS.notes, DEFAULT_NOTES)
   );
 
-  // Latest state ref for immediate outgoing room sync on local mutations
+  const setActiveTab = useCallback((tab: TabId) => {
+    setActiveTabState(tab);
+    const titles: Record<TabId, string> = {
+      explore: 'Explore Stays | trip-ish',
+      shortlist: 'Group Shortlist | trip-ish',
+      itinerary: 'Trip Itinerary & Discussion | trip-ish',
+    };
+    document.title = titles[tab];
+  }, []);
+
   const latestSharedRef = useRef({
     shortlistIds,
     votes,
@@ -189,7 +229,6 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const lastAppliedTimestampRef = useRef<number>(0);
 
-  // Subscribe to Firestore (or local BroadcastChannel fallback) for the active roomId
   useEffect(() => {
     updateUrlWithRoomId(roomId);
     lastAppliedTimestampRef.current = 0;
@@ -228,17 +267,20 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const switchRoom = useCallback((newRoomId: string) => {
     const clean = sanitizeRoomId(newRoomId);
     setRoomId(clean);
+    setStatusAnnouncement(`Joined collaborative room ${clean}`);
   }, []);
 
   const setCurrency = useCallback((next: CurrencyCode) => {
     setCurrencyState(next);
     writeStorage(STORAGE_KEYS.currency, next);
+    setStatusAnnouncement(`Prices displayed in ${next}`);
   }, []);
 
   const toggleCurrency = useCallback(() => {
     setCurrencyState((prev) => {
       const next: CurrencyCode = prev === 'INR' ? 'USD' : 'INR';
       writeStorage(STORAGE_KEYS.currency, next);
+      setStatusAnnouncement(`Prices displayed in ${next}`);
       return next;
     });
   }, []);
@@ -263,27 +305,91 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
     writeStorage(STORAGE_KEYS.notes, groupNotes);
   }, [groupNotes]);
 
-  const runSearch = useCallback(async (queryText: string) => {
-    const trimmed = queryText.trim();
-    setSearchInput(queryText);
-    setActiveTab('explore');
-
-    if (!trimmed) {
-      setParsedQuery(null);
-      setIsLoading(true);
-      const all = await searchProperties(null);
-      setProperties(all);
-      setIsLoading(false);
-      return;
-    }
-
-    setIsLoading(true);
-    const parsed = await parseSearchQuery(trimmed);
-    setParsedQuery(parsed);
-    const results = await searchProperties(parsed);
-    setProperties(results);
-    setIsLoading(false);
+  const clearEliminationsOnly = useCallback(() => {
+    setSelectedVibe('all');
+    setRequireFreeCancellation(false);
+    setRequireBreakfast(false);
+    setEliminatedSubHubs([]);
+    setEliminatedPropertyIds([]);
   }, []);
+
+  const resetFilters = useCallback(() => {
+    setSelectedDestination('All');
+    setMaxPriceUsd(0);
+    setMinRating(0);
+    setSortBy('recommended');
+    clearEliminationsOnly();
+    setStatusAnnouncement('All filters and Q&A eliminations reset');
+  }, [clearEliminationsOnly]);
+
+  const selectDestinationPill = useCallback(
+    async (dest: string) => {
+      setSelectedDestination(dest);
+      clearEliminationsOnly();
+      if (dest === 'All') {
+        setParsedQuery(null);
+        setSearchInput('');
+        setIsLoading(true);
+        const all = await searchProperties(null, 'All');
+        setProperties(all);
+        setIsLoading(false);
+        setStatusAnnouncement(`Showing ${all.length} curated stays across all destinations`);
+        return;
+      }
+
+      setParsedQuery({
+        rawQuery: dest,
+        destination: dest,
+        source: 'local',
+      });
+      setSearchInput(`hotels in ${dest}`);
+      setIsLoading(true);
+      const results = await searchProperties(
+        { rawQuery: dest, destination: dest, source: 'local' },
+        dest
+      );
+      setProperties(results);
+      setIsLoading(false);
+      document.title = `${dest} Stays (${results.length}) | trip-ish`;
+      setStatusAnnouncement(`Discovered ${results.length} stays in ${dest}`);
+    },
+    [clearEliminationsOnly]
+  );
+
+  const runSearch = useCallback(
+    async (queryText: string) => {
+      const trimmed = queryText.trim();
+      setSearchInput(queryText);
+      setActiveTabState('explore');
+      setSelectedDestination('All');
+      clearEliminationsOnly();
+
+      if (!trimmed) {
+        setParsedQuery(null);
+        setIsLoading(true);
+        const all = await searchProperties(null);
+        setProperties(all);
+        setIsLoading(false);
+        document.title = 'Explore Stays | trip-ish';
+        setStatusAnnouncement(`Showing ${all.length} curated global stays`);
+        return;
+      }
+
+      setIsLoading(true);
+      const parsed = await parseSearchQuery(trimmed);
+      setParsedQuery(parsed);
+      const results = await searchProperties(parsed);
+      setProperties(results);
+      setIsLoading(false);
+
+      const label = parsed.destination || parsed.property || trimmed;
+      document.title = `${label} (${results.length} Stays) | trip-ish`;
+      setStatusAnnouncement(
+        `Found ${results.length} stays for ${label}. Use the Q&A assistant or scroll below.`
+      );
+    },
+    [clearEliminationsOnly]
+  );
 
   const removeParsedEntity = useCallback(
     async (field: 'property' | 'destination' | 'nights' | 'monthOrDates') => {
@@ -291,6 +397,7 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const updated: ParsedQuery = {
         ...parsedQuery,
         [field]: undefined,
+        correctedFrom: field === 'destination' ? undefined : parsedQuery.correctedFrom,
       };
 
       const hasAnyEntity = Boolean(
@@ -300,10 +407,12 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!hasAnyEntity) {
         setParsedQuery(null);
         setSearchInput('');
+        clearEliminationsOnly();
         setIsLoading(true);
         const all = await searchProperties(null);
         setProperties(all);
         setIsLoading(false);
+        setStatusAnnouncement(`Cleared filters. Showing ${all.length} stays.`);
         return;
       }
 
@@ -312,26 +421,71 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const results = await searchProperties(updated);
       setProperties(results);
       setIsLoading(false);
+      setStatusAnnouncement(`Updated search. Showing ${results.length} stays.`);
     },
-    [parsedQuery]
+    [parsedQuery, clearEliminationsOnly]
   );
 
   const clearSearch = useCallback(async () => {
     setSearchInput('');
     setParsedQuery(null);
+    setSelectedDestination('All');
+    clearEliminationsOnly();
     setIsLoading(true);
     const all = await searchProperties(null);
     setProperties(all);
     setIsLoading(false);
+    document.title = 'Explore Stays | trip-ish';
+    setStatusAnnouncement(`Cleared search. Showing ${all.length} global stays.`);
+  }, [clearEliminationsOnly]);
+
+  const toggleEliminateSubHub = useCallback((hub: string) => {
+    setEliminatedSubHubs((prev) => {
+      const exists = prev.includes(hub);
+      const next = exists ? prev.filter((h) => h !== hub) : [...prev, hub];
+      setStatusAnnouncement(
+        exists ? `Restored stays in ${hub}` : `Eliminated stays in ${hub}`
+      );
+      return next;
+    });
   }, []);
+
+  const eliminateProperty = useCallback((propertyId: string, propertyName?: string) => {
+    setEliminatedPropertyIds((prev) => {
+      if (prev.includes(propertyId)) return prev;
+      setStatusAnnouncement(
+        `Eliminated ${propertyName || 'stay'}. You can undo anytime in the Q&A bar.`
+      );
+      return [...prev, propertyId];
+    });
+  }, []);
+
+  const undoLastElimination = useCallback(() => {
+    setEliminatedPropertyIds((prev) => {
+      if (!prev.length) return prev;
+      setStatusAnnouncement('Restored last eliminated stay');
+      return prev.slice(0, -1);
+    });
+  }, []);
+
+  const restoreAllEliminated = useCallback(() => {
+    clearEliminationsOnly();
+    setMaxPriceUsd(0);
+    setMinRating(0);
+    setStatusAnnouncement('Restored all eliminated stays');
+  }, [clearEliminationsOnly]);
 
   const toggleShortlist = useCallback(
     (propertyId: string) => {
       setShortlistIds((prev) => {
-        const next = prev.includes(propertyId)
+        const exists = prev.includes(propertyId);
+        const next = exists
           ? prev.filter((id) => id !== propertyId)
           : [...prev, propertyId];
         broadcastRoomMutation({ shortlistIds: next });
+        setStatusAnnouncement(
+          exists ? 'Removed stay from shortlist' : 'Saved stay to group shortlist'
+        );
         return next;
       });
     },
@@ -421,11 +575,11 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const cleanText = text.trim();
       if (!cleanText) return;
       const colors = [
-        'bg-blue-600',
-        'bg-indigo-600',
-        'bg-emerald-600',
-        'bg-amber-600',
-        'bg-rose-600',
+        'bg-blue-700',
+        'bg-indigo-700',
+        'bg-emerald-700',
+        'bg-amber-700',
+        'bg-rose-700',
       ];
       const color = colors[Math.floor(Math.random() * colors.length)];
       const note: GroupNote = {
@@ -456,21 +610,24 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [broadcastRoomMutation]
   );
 
-  const resetFilters = useCallback(() => {
-    setSelectedDestination('All');
-    setMaxPriceUsd(0);
-    setMinRating(0);
-    setSortBy('recommended');
-  }, []);
-
   const filteredProperties = useMemo(() => {
     const result = properties.filter((item) => {
-      if (selectedDestination !== 'All') {
-        const destLower = selectedDestination.toLowerCase();
-        const matchesDest =
-          item.destination.toLowerCase().includes(destLower) ||
-          item.location.toLowerCase().includes(destLower);
-        if (!matchesDest) return false;
+      if (eliminatedPropertyIds.includes(item.id)) return false;
+
+      if (item.subHub && eliminatedSubHubs.includes(item.subHub)) {
+        return false;
+      }
+
+      if (selectedVibe !== 'all' && item.vibe && item.vibe !== selectedVibe) {
+        return false;
+      }
+
+      if (requireFreeCancellation && item.hasFreeCancellation === false) {
+        return false;
+      }
+
+      if (requireBreakfast && item.hasBreakfastIncluded === false) {
+        return false;
       }
 
       if (maxPriceUsd > 0 && item.basePricePerNight > maxPriceUsd) {
@@ -495,7 +652,19 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     return result;
-  }, [properties, selectedDestination, maxPriceUsd, minRating, sortBy]);
+  }, [
+    properties,
+    eliminatedPropertyIds,
+    eliminatedSubHubs,
+    selectedVibe,
+    requireFreeCancellation,
+    requireBreakfast,
+    maxPriceUsd,
+    minRating,
+    sortBy,
+  ]);
+
+  const totalEliminatedCount = Math.max(0, properties.length - filteredProperties.length);
 
   const shortlistedProperties = useMemo(() => {
     const map = new Map<string, Property>();
@@ -520,14 +689,28 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
       properties,
       filteredProperties,
       selectedDestination,
-      setSelectedDestination,
+      selectDestinationPill,
       maxPriceUsd,
       setMaxPriceUsd,
       minRating,
       setMinRating,
       sortBy,
       setSortBy,
+      selectedVibe,
+      setSelectedVibe,
+      requireFreeCancellation,
+      setRequireFreeCancellation,
+      requireBreakfast,
+      setRequireBreakfast,
+      eliminatedSubHubs,
+      toggleEliminateSubHub,
+      eliminatedPropertyIds,
+      eliminateProperty,
+      undoLastElimination,
+      restoreAllEliminated,
+      totalEliminatedCount,
       resetFilters,
+      statusAnnouncement,
       isLoading,
       selectedDealProperty,
       setSelectedDealProperty,
@@ -552,6 +735,7 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }),
     [
       activeTab,
+      setActiveTab,
       currency,
       setCurrency,
       toggleCurrency,
@@ -563,10 +747,22 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
       properties,
       filteredProperties,
       selectedDestination,
+      selectDestinationPill,
       maxPriceUsd,
       minRating,
       sortBy,
+      selectedVibe,
+      requireFreeCancellation,
+      requireBreakfast,
+      eliminatedSubHubs,
+      toggleEliminateSubHub,
+      eliminatedPropertyIds,
+      eliminateProperty,
+      undoLastElimination,
+      restoreAllEliminated,
+      totalEliminatedCount,
       resetFilters,
+      statusAnnouncement,
       isLoading,
       selectedDealProperty,
       shortlistIds,

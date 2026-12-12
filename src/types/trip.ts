@@ -8,6 +8,13 @@ export type SortOption = 'recommended' | 'price-asc' | 'rating-desc';
 
 export type MinRatingFilter = 0 | 8.5 | 9.0;
 
+export type StayVibe =
+  | 'all'
+  | 'waterfront'
+  | 'hills-nature'
+  | 'heritage-boutique'
+  | 'luxury-resort';
+
 export interface OTARating {
   ota: OTACode;
   name: string;
@@ -40,8 +47,12 @@ export interface Property {
   name: string;
   location: string;
   destination: string;
+  subHub?: string;
   country: string;
   propertyType: string;
+  vibe?: Exclude<StayVibe, 'all'>;
+  hasFreeCancellation?: boolean;
+  hasBreakfastIncluded?: boolean;
   imageUrl: string;
   tags: string[];
   basePricePerNight: number;
@@ -55,6 +66,7 @@ export interface ParsedQuery {
   rawQuery: string;
   property?: string;
   destination?: string;
+  correctedFrom?: string;
   nights?: number;
   monthOrDates?: string;
   source: 'gemini' | 'local';
