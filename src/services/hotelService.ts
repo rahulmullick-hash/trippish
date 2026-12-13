@@ -100,11 +100,85 @@ export function inferPropertyVibe(property: Pick<Property, 'name' | 'location' |
   return 'heritage-boutique';
 }
 
+const SEED_COORDINATES: Record<string, [number, number]> = {
+  'bliss-resort-krabi': [8.0531, 98.7583],
+  'ahilya-by-the-sea-goa': [15.4989, 73.7847],
+  'taj-mahal-palace-mumbai': [18.9217, 72.8332],
+  'span-resort-spa-manali': [32.1197, 77.1369],
+  'aloha-on-the-ganges-rishikesh': [30.1292, 78.3235],
+  'samode-haveli-jaipur': [26.9355, 75.8338],
+  'alleppey-luxury-houseboat': [9.5011, 76.3459],
+  'amet-haveli-udaipur': [24.5794, 73.6805],
+  'palais-de-mahe-pondicherry': [11.9306, 79.8344],
+  'evolve-back-coorg': [12.2839, 75.9321],
+  'marari-beach-resort-cgh': [9.6008, 76.2983],
+  'blanket-hotel-munnar': [10.0569, 77.0586],
+  'the-slate-phuket': [8.0917, 98.3016],
+  'uluwatu-cliff-villas-bali': [-8.8384, 115.1137],
+  'marina-bay-sands-singapore': [1.2834, 103.8607],
+  'atlantis-the-palm-dubai': [25.1304, 55.1171],
+};
+
+const HUB_COORDINATES: Record<string, [number, number]> = {
+  kerala: [9.9312, 76.2673],
+  kochi: [9.9658, 76.2421],
+  munnar: [10.0889, 77.0595],
+  varkala: [8.7379, 76.7163],
+  wayanad: [11.6854, 76.132],
+  alleppey: [9.4981, 76.3388],
+  kovalam: [8.3988, 76.9781],
+  kumarakom: [9.6175, 76.4301],
+  thekkady: [9.6031, 77.1615],
+  goa: [15.5015, 73.808],
+  candolim: [15.5181, 73.7626],
+  anjuna: [15.5736, 73.7407],
+  palolem: [15.01, 74.0232],
+  mumbai: [18.922, 72.8347],
+  manali: [32.2432, 77.1892],
+  shimla: [31.1048, 77.1734],
+  rishikesh: [30.1033, 78.2948],
+  mussoorie: [30.4598, 78.0644],
+  jaipur: [26.9124, 75.7873],
+  udaipur: [24.5854, 73.7125],
+  pondicherry: [11.934, 79.8306],
+  coorg: [12.4244, 75.7382],
+  bengaluru: [12.9716, 77.5946],
+  delhi: [28.6139, 77.209],
+  krabi: [8.05, 98.78],
+  phuket: [7.9519, 98.3381],
+  bangkok: [13.7563, 100.5018],
+  bali: [-8.65, 115.13],
+  uluwatu: [-8.8291, 115.0849],
+  ubud: [-8.5069, 115.2625],
+  singapore: [1.2868, 103.8545],
+  dubai: [25.2048, 55.2708],
+  tokyo: [35.6762, 139.6503],
+  kyoto: [35.0116, 135.7681],
+  london: [51.5072, -0.1276],
+  paris: [48.8566, 2.3522],
+};
+
+function resolveFallbackCoordinates(
+  hub: string,
+  destination: string,
+  hashSeed: number
+): [number, number] | undefined {
+  const base =
+    HUB_COORDINATES[hub.toLowerCase()] || HUB_COORDINATES[destination.toLowerCase()];
+  if (!base) return undefined;
+  const latJitter = (((hashSeed % 200) - 100) / 100) * 0.016;
+  const lngJitter = ((((hashSeed >> 4) % 200) - 100) / 100) * 0.016;
+  return [Number((base[0] + latJitter).toFixed(5)), Number((base[1] + lngJitter).toFixed(5))];
+}
+
 export function enrichSeedProperty(item: Property): Property {
+  const coords = SEED_COORDINATES[item.id];
   return {
     ...item,
     subHub: item.subHub || item.destination,
     vibe: item.vibe || inferPropertyVibe(item),
+    lat: item.lat ?? coords?.[0],
+    lng: item.lng ?? coords?.[1],
     hasFreeCancellation:
       item.hasFreeCancellation ??
       item.deals.some((d) => /free cancellation|free reschedule/i.test(d.cancellationPolicy)),
@@ -156,8 +230,14 @@ function buildDiscoveredProperty(params: {
   country: string;
   propertyType: string;
   sourceHint?: string;
+  lat?: number;
+  lng?: number;
 }): Property {
   const h = hashString(`${params.name}-${params.subHub}`);
+  const fallbackCoords =
+    params.lat === undefined || params.lng === undefined
+      ? resolveFallbackCoordinates(params.subHub, params.destination, h)
+      : undefined;
 
   // Spread realistic nightly pricing across budget ($55-$105), mid-range ($110-$185), upscale ($190-$280), luxury ($290-$420)
   const isLuxuryBrand =
@@ -270,6 +350,8 @@ function buildDiscoveredProperty(params: {
     vibe,
     hasFreeCancellation: hasFreeCancel,
     hasBreakfastIncluded: hasBreakfast,
+    lat: params.lat ?? fallbackCoords?.[0],
+    lng: params.lng ?? fallbackCoords?.[1],
     imageUrl: img,
     tags,
     basePricePerNight: baseUsd,
@@ -326,6 +408,8 @@ interface NominatimPlace {
   place_id: number;
   name?: string;
   display_name?: string;
+  lat?: string;
+  lon?: string;
   type?: string;
   category?: string;
   address?: {
@@ -431,6 +515,9 @@ async function fetchNominatimQuery(term: string, fallbackDest: string, hubHint?:
           ? 'Social Traveler Hostel'
           : 'Hotel & Suites';
 
+      const parsedLat = place.lat ? Number.parseFloat(place.lat) : undefined;
+      const parsedLng = place.lon ? Number.parseFloat(place.lon) : undefined;
+
       items.push(
         buildDiscoveredProperty({
           id: `live-osm-${slugify(rawName)}-${place.place_id}`,
@@ -441,6 +528,8 @@ async function fetchNominatimQuery(term: string, fallbackDest: string, hubHint?:
           country,
           propertyType: typeLabel,
           sourceHint: 'OpenStreetMap verified stay',
+          lat: Number.isFinite(parsedLat) ? parsedLat : undefined,
+          lng: Number.isFinite(parsedLng) ? parsedLng : undefined,
         })
       );
     }

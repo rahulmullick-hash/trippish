@@ -48,6 +48,8 @@ export const PropertyCard: React.FC<PropertyCardProps> = memo(({ property }) => 
     setSelectedDealProperty,
     parsedQuery,
     currency,
+    dateRange,
+    activeNights,
   } = useTrip();
   const [imgSrc, setImgSrc] = useState(property.imageUrl);
   const shortlisted = isShortlisted(property.id);
@@ -56,10 +58,9 @@ export const PropertyCard: React.FC<PropertyCardProps> = memo(({ property }) => 
     deal.pricePerNight < min.pricePerNight ? deal : min
   );
 
-  const nightsMultiplier =
-    parsedQuery?.nights && parsedQuery.nights > 0 ? parsedQuery.nights : 1;
+  const nightsMultiplier = activeNights > 0 ? activeNights : 1;
 
-  const googleSearchUrl = buildGoogleWebSearchUrl(property, parsedQuery);
+  const googleSearchUrl = buildGoogleWebSearchUrl(property, parsedQuery, dateRange);
 
   return (
     <article className="group glass-surface rounded-3xl overflow-hidden flex flex-col h-full transition-shadow duration-200 hover:shadow-xl motion-fade-up">

@@ -23,6 +23,8 @@ import {
 import { parseSearchQuery } from '../services/searchParser';
 import type {
   CurrencyCode,
+  DateRangeState,
+  ExploreViewMode,
   GroupNote,
   ItineraryDay,
   MinRatingFilter,
@@ -33,6 +35,15 @@ import type {
   SyncStatus,
   TabId,
 } from '../types/trip';
+import {
+  addDaysPlain,
+  computeNightsBetween,
+  deriveDatesFromParsedQuery,
+  ensureTemporalLoaded,
+  ensureValidCheckOut,
+  formatShortHumanDate,
+  getDefaultDateRange,
+} from '../utils/dates';
 
 const STORAGE_KEYS = {
   shortlist: 'trippish_v1_shortlist',
@@ -41,6 +52,7 @@ const STORAGE_KEYS = {
   itinerary: 'trippish_v1_itinerary',
   notes: 'trippish_v1_notes',
   currency: 'trippish_v1_currency',
+  dates: 'trippish_v1_dates',
 };
 
 const DEFAULT_ITINERARY: ItineraryDay[] = [
@@ -93,6 +105,15 @@ export function getNormalizedTenPointScore(property: Property): number {
 interface TripContextValue {
   activeTab: TabId;
   setActiveTab: (tab: TabId) => void;
+  exploreViewMode: ExploreViewMode;
+  setExploreViewMode: (mode: ExploreViewMode) => void;
+  dateRange: DateRangeState;
+  setCheckIn: (isoDate: string) => void;
+  setCheckOut: (isoDate: string) => void;
+  setAdults: (adults: number) => void;
+  setRooms: (rooms: number) => void;
+  activeNights: number;
+  syncDatesToItinerary: () => void;
   currency: CurrencyCode;
   setCurrency: (currency: CurrencyCode) => void;
   toggleCurrency: () => void;
@@ -160,8 +181,31 @@ const TripContext = createContext<TripContextValue | undefined>(undefined);
 
 export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeTab, setActiveTabState] = useState<TabId>('explore');
+  const [exploreViewMode, setExploreViewMode] = useState<ExploreViewMode>('grid');
+  const [dateRange, setDateRange] = useState<DateRangeState>(() => {
+    const def = getDefaultDateRange();
+    return readStorage<DateRangeState>(STORAGE_KEYS.dates, {
+      checkIn: def.checkIn,
+      checkOut: def.checkOut,
+      adults: 2,
+      rooms: 1,
+    });
+  });
   const [currency, setCurrencyState] = useState<CurrencyCode>(() =>
     readStorage<CurrencyCode>(STORAGE_KEYS.currency, 'INR')
+  );
+
+  useEffect(() => {
+    ensureTemporalLoaded();
+  }, []);
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.dates, dateRange);
+  }, [dateRange]);
+
+  const activeNights = useMemo(
+    () => computeNightsBetween(dateRange.checkIn, dateRange.checkOut),
+    [dateRange.checkIn, dateRange.checkOut]
   );
   const [roomId, setRoomId] = useState<string>(() => getInitialRoomId());
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local-live');
@@ -378,6 +422,21 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoading(true);
       const parsed = await parseSearchQuery(trimmed);
       setParsedQuery(parsed);
+
+      // Sync check-in/check-out calendar dates if NLP extracted month or nights
+      const derived = deriveDatesFromParsedQuery(
+        parsed.monthOrDates,
+        parsed.nights,
+        dateRange.checkIn
+      );
+      if (derived) {
+        setDateRange((prev) => ({
+          ...prev,
+          checkIn: derived.checkIn,
+          checkOut: derived.checkOut,
+        }));
+      }
+
       const results = await searchProperties(parsed);
       setProperties(results);
       setIsLoading(false);
@@ -385,11 +444,63 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const label = parsed.destination || parsed.property || trimmed;
       document.title = `${label} (${results.length} Stays) | trip-ish`;
       setStatusAnnouncement(
-        `Found ${results.length} stays for ${label}. Use the Q&A assistant or scroll below.`
+        `Found ${results.length} stays for ${label}. Use the Q&A assistant, Map View, or scroll below.`
       );
     },
-    [clearEliminationsOnly]
+    [clearEliminationsOnly, dateRange.checkIn]
   );
+
+  const setCheckIn = useCallback((isoDate: string) => {
+    setDateRange((prev) => {
+      const currentNights = computeNightsBetween(prev.checkIn, prev.checkOut);
+      const safeOut = ensureValidCheckOut(isoDate, prev.checkOut, currentNights);
+      return { ...prev, checkIn: isoDate, checkOut: safeOut };
+    });
+  }, []);
+
+  const setCheckOut = useCallback((isoDate: string) => {
+    setDateRange((prev) => ({
+      ...prev,
+      checkOut: ensureValidCheckOut(prev.checkIn, isoDate, 1),
+    }));
+  }, []);
+
+  const setAdults = useCallback((adults: number) => {
+    setDateRange((prev) => ({ ...prev, adults: Math.max(1, adults) }));
+  }, []);
+
+  const setRooms = useCallback((rooms: number) => {
+    setDateRange((prev) => ({ ...prev, rooms: Math.max(1, rooms) }));
+  }, []);
+
+  const syncDatesToItinerary = useCallback(() => {
+    const nights = Math.min(21, computeNightsBetween(dateRange.checkIn, dateRange.checkOut));
+    setItineraryDays((prev) => {
+      const nextDays: ItineraryDay[] = [];
+      for (let i = 0; i < nights; i++) {
+        const dayIso = addDaysPlain(dateRange.checkIn, i);
+        const existing = prev[i];
+        nextDays.push({
+          id: existing?.id || `day-${Date.now()}-${i}`,
+          dayNumber: i + 1,
+          dateLabel: formatShortHumanDate(dayIso),
+          title:
+            existing?.title ||
+            (i === 0
+              ? 'Arrival & Check-in'
+              : i === nights - 1
+              ? 'Final Day & Evening Dinner'
+              : 'Explore & Local Highlights'),
+          propertyId: existing?.propertyId,
+        });
+      }
+      broadcastRoomMutation({ itineraryDays: nextDays });
+      return nextDays;
+    });
+    setActiveTabState('itinerary');
+    document.title = 'Trip Itinerary & Discussion | trip-ish';
+    setStatusAnnouncement(`Synced ${nights} trip days into the Itinerary Board`);
+  }, [dateRange.checkIn, dateRange.checkOut, broadcastRoomMutation]);
 
   const removeParsedEntity = useCallback(
     async (field: 'property' | 'destination' | 'nights' | 'monthOrDates') => {
@@ -677,6 +788,15 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
     () => ({
       activeTab,
       setActiveTab,
+      exploreViewMode,
+      setExploreViewMode,
+      dateRange,
+      setCheckIn,
+      setCheckOut,
+      setAdults,
+      setRooms,
+      activeNights,
+      syncDatesToItinerary,
       currency,
       setCurrency,
       toggleCurrency,
@@ -736,6 +856,14 @@ export const TripProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [
       activeTab,
       setActiveTab,
+      exploreViewMode,
+      dateRange,
+      setCheckIn,
+      setCheckOut,
+      setAdults,
+      setRooms,
+      activeNights,
+      syncDatesToItinerary,
       currency,
       setCurrency,
       toggleCurrency,

@@ -4,7 +4,7 @@ import { useTrip } from '../context/TripContext';
 import { buildGlobalMetasearchUrls, openExternalDealUrl } from '../services/linkHandoff';
 
 export const GlobalSearchBanner: React.FC = memo(() => {
-  const { parsedQuery, selectedDestination, searchInput } = useTrip();
+  const { parsedQuery, selectedDestination, searchInput, dateRange } = useTrip();
 
   const activeLabel =
     [parsedQuery?.property, parsedQuery?.destination].filter(Boolean).join(' in ') ||
@@ -13,7 +13,7 @@ export const GlobalSearchBanner: React.FC = memo(() => {
 
   if (!activeLabel) return null;
 
-  const urls = buildGlobalMetasearchUrls(activeLabel, parsedQuery);
+  const urls = buildGlobalMetasearchUrls(activeLabel, parsedQuery, dateRange);
 
   const partners = [
     {

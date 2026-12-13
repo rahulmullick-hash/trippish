@@ -2,11 +2,13 @@ import React, { useEffect } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Compass, ExternalLink, Search, Sparkles } from 'lucide-react';
+import { DateAndMapBar } from './components/DateAndMapBar';
 import { DealsModal } from './components/DealsModal';
 import { FilterBar } from './components/FilterBar';
 import { GlobalSearchBanner } from './components/GlobalSearchBanner';
 import { GuidedQnAFunnel } from './components/GuidedQnAFunnel';
 import { HeaderSearch } from './components/HeaderSearch';
+import { InteractiveMapView } from './components/InteractiveMapView';
 import { ItineraryBoard } from './components/ItineraryBoard';
 import { DesktopNavigation, MobileBottomNavigation } from './components/Navigation';
 import { PropertyCard } from './components/PropertyCard';
@@ -26,6 +28,8 @@ const AppShell: React.FC = () => {
   const {
     activeTab,
     setActiveTab,
+    exploreViewMode,
+    dateRange,
     filteredProperties,
     properties,
     isLoading,
@@ -64,7 +68,8 @@ const AppShell: React.FC = () => {
 
   const fallbackGoogleUrl = buildGoogleWebSearchUrl(
     searchInput.trim() || 'best hotels and resorts',
-    parsedQuery
+    parsedQuery,
+    dateRange
   );
 
   const activePlaceHeading = parsedQuery?.destination
@@ -75,7 +80,6 @@ const AppShell: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col pb-24 md:pb-12">
-      {/* Centralized polite live region (suppressed while modal is open so inert DOM doesn't queue stale speech) */}
       <div aria-live="polite" aria-atomic="true" className="visually-hidden">
         {!selectedDealProperty ? statusAnnouncement : ''}
       </div>
@@ -86,7 +90,7 @@ const AppShell: React.FC = () => {
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 sm:pt-5">
         {activeTab === 'explore' && (
           <div className="space-y-4">
-            {/* Primary Page Heading (Skip-Link Target) + Quick Natural-Language Suggestions */}
+            {/* Primary Page Heading + Quick Natural-Language Suggestions */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h1
                 id="main-heading"
@@ -117,16 +121,19 @@ const AppShell: React.FC = () => {
               </div>
             </div>
 
+            {/* Check-in / Check-out Calendar Date Picker, Guests/Rooms & Cards/Split/Map Switcher */}
+            <DateAndMapBar />
+
             {/* Destination, Budget, Rating & Sort Filter Bar */}
             <FilterBar />
 
-            {/* Interactive Step-by-Step Q&A Elimination Funnel (with scroll-anytime anchor) */}
+            {/* Interactive Step-by-Step Q&A Elimination Funnel */}
             {!isLoading && <GuidedQnAFunnel />}
 
             {/* Live Google.com & Global OTA Metasearch Banner */}
             <GlobalSearchBanner />
 
-            {/* Results Section Heading (Target of "Scroll N stays" in Q&A Funnel) */}
+            {/* Results Section Heading */}
             <div className="flex items-center justify-between pt-1">
               <h2
                 id="stays-results-heading"
@@ -144,7 +151,7 @@ const AppShell: React.FC = () => {
               </h2>
             </div>
 
-            {/* Results Grid */}
+            {/* Results Content: Cards Grid | Split Map + Cards | Full Interactive Map */}
             {isLoading ? (
               <div
                 role="progressbar"
@@ -156,16 +163,42 @@ const AppShell: React.FC = () => {
                 <PropertySkeleton />
               </div>
             ) : filteredProperties.length > 0 ? (
-              <ul
-                role="list"
-                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
-              >
-                {filteredProperties.map((property) => (
-                  <li key={property.id} className="flex flex-col">
-                    <PropertyCard property={property} />
-                  </li>
-                ))}
-              </ul>
+              <>
+                {exploreViewMode === 'map' && (
+                  <InteractiveMapView heightClass="h-[600px]" />
+                )}
+
+                {exploreViewMode === 'split' && (
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    <div className="lg:col-span-5 lg:sticky lg:top-36">
+                      <InteractiveMapView heightClass="h-[540px]" />
+                    </div>
+                    <ul
+                      role="list"
+                      className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4"
+                    >
+                      {filteredProperties.map((property) => (
+                        <li key={property.id} className="flex flex-col">
+                          <PropertyCard property={property} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {exploreViewMode === 'grid' && (
+                  <ul
+                    role="list"
+                    className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
+                  >
+                    {filteredProperties.map((property) => (
+                      <li key={property.id} className="flex flex-col">
+                        <PropertyCard property={property} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
             ) : (
               <div className="glass-surface rounded-3xl p-10 text-center max-w-lg mx-auto mt-6 space-y-4">
                 <div

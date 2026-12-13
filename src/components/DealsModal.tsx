@@ -8,9 +8,17 @@ import {
   openExternalDealUrl,
 } from '../services/linkHandoff';
 import { formatPrice } from '../utils/currency';
+import { formatShortHumanDate } from '../utils/dates';
 
 export const DealsModal: React.FC = memo(() => {
-  const { selectedDealProperty, setSelectedDealProperty, parsedQuery, currency } = useTrip();
+  const {
+    selectedDealProperty,
+    setSelectedDealProperty,
+    parsedQuery,
+    currency,
+    dateRange,
+    activeNights,
+  } = useTrip();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const pressedOutsideRef = useRef(false);
 
@@ -68,9 +76,9 @@ export const DealsModal: React.FC = memo(() => {
     pressedOutsideRef.current = false;
   };
 
-  const nights = parsedQuery?.nights && parsedQuery.nights > 0 ? parsedQuery.nights : 1;
+  const nights = activeNights > 0 ? activeNights : 1;
   const googleWebUrl = selectedDealProperty
-    ? buildGoogleWebSearchUrl(selectedDealProperty, parsedQuery)
+    ? buildGoogleWebSearchUrl(selectedDealProperty, parsedQuery, dateRange)
     : '#';
 
   return (
@@ -101,9 +109,11 @@ export const DealsModal: React.FC = memo(() => {
                 {selectedDealProperty.name}
               </h1>
               <p className="text-xs sm:text-sm text-slate-700 mt-0.5">
-                {selectedDealProperty.location}
-                {parsedQuery?.monthOrDates ? ` • ${parsedQuery.monthOrDates}` : ''}
-                {nights > 1 ? ` • ${nights} nights` : ' • per night'}
+                {selectedDealProperty.location} • {formatShortHumanDate(dateRange.checkIn)} –{' '}
+                {formatShortHumanDate(dateRange.checkOut)} ({nights}{' '}
+                {nights === 1 ? 'night' : 'nights'}, {dateRange.adults}{' '}
+                {dateRange.adults === 1 ? 'adult' : 'adults'}, {dateRange.rooms}{' '}
+                {dateRange.rooms === 1 ? 'room' : 'rooms'})
               </p>
             </div>
 
@@ -123,7 +133,7 @@ export const DealsModal: React.FC = memo(() => {
           <ul role="list" className="mt-4 space-y-3">
             {selectedDealProperty.deals.map((deal) => {
               const meta = OTA_META[deal.ota];
-              const dealUrl = buildOtaDealUrl(deal.ota, selectedDealProperty, parsedQuery);
+              const dealUrl = buildOtaDealUrl(deal.ota, selectedDealProperty, parsedQuery, dateRange);
               const totalStay = (deal.pricePerNight + deal.taxesAndFees) * nights;
 
               return (
